@@ -1,0 +1,544 @@
+(function () {
+  'use strict';
+  const { frNum, trNum, temizFr, kontrol } = window.Mantik;
+  const SETLER = window.KELIME_SETLERI;
+  const GRUPLAR = window.CUMLE_GRUPLARI;
+
+  const ALISTIRMA_KILIDI = 60;   // alıştırmanın açılması için hafızadaki en az öğe
+  const SORU_SAYISI = 20;
+
+  const app = document.getElementById('app');
+  const baslik = document.getElementById('baslik');
+  const geri = document.getElementById('geri');
+  const bildirimEl = document.getElementById('bildirim');
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // "l'œil (e)" -> l'œil <small>(e)</small>
+  const frHtml = s => esc(s).replace(/\(([^)]*)\)/g, '<small>($1)</small>');
+
+  // ---------- Bildirim ----------
+  let bildirimZaman;
+  function bildir(mesaj) {
+    bildirimEl.textContent = mesaj;
+    bildirimEl.hidden = false;
+    clearTimeout(bildirimZaman);
+    bildirimZaman = setTimeout(() => { bildirimEl.hidden = true; }, 3500);
+  }
+
+  // ---------- Hafıza ----------
+  // hafiza[id] = { d: doğru sayısı, y: yanlış sayısı, sd: son deneme doğru mu, son: zaman, dn: dinleme sayısı }
+  // id: k<set>-<sıra> (kelime), c<grup>-<sıra> (cümle), s<sayı> (sayı)
+  const HAFIZA = 'fkh-hafiza';
+  const GECMIS = 'fkh-gecmis';
+  const oku_ = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const yaz_ = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* yoksay */ } };
+
+  const hafiza = oku_(HAFIZA) || {};
+  const gecmis = oku_(GECMIS) || [];
+
+  // Eski sürümün ✓/✗ kayıtlarını hafızaya taşı
+  const eski = oku_('fkh-sonuclar');
+  if (eski) {
+    for (const k in eski) if (!hafiza[k]) hafiza[k] = { d: eski[k] ? 1 : 0, y: eski[k] ? 0 : 1, sd: eski[k], son: Date.now() };
+    yaz_(HAFIZA, hafiza);
+    try { localStorage.removeItem('fkh-sonuclar'); } catch (e) { /* yoksay */ }
+  }
+
+  function denemeKaydet(id, dogru) {
+    const h = hafiza[id] || (hafiza[id] = { d: 0, y: 0 });
+    if (dogru) h.d++; else h.y++;
+    h.sd = dogru;
+    h.son = Date.now();
+    yaz_(HAFIZA, hafiza);
+  }
+  function dinlemeKaydet(id) {
+    const h = hafiza[id] || (hafiza[id] = { d: 0, y: 0 });
+    h.dn = (h.dn || 0) + 1;
+    h.son = Date.now();
+    yaz_(HAFIZA, hafiza);
+  }
+  const sonDurum = id => (hafiza[id] ? hafiza[id].sd : undefined);
+  function dogruSayisi(onek, adet) {
+    let n = 0;
+    for (let i = 0; i < adet; i++) if (sonDurum(onek + i) === true) n++;
+    return n;
+  }
+
+  function ogeBul(id) {
+    let m;
+    if ((m = /^k(\d+)-(\d+)$/.exec(id))) {
+      const s = SETLER.find(x => x.id === +m[1]);
+      const o = s && s.kelimeler[+m[2]];
+      return o && { id, tur: 'Kelime', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: s.baslik };
+    }
+    if ((m = /^c(\d+)-(\d+)$/.exec(id))) {
+      const g = GRUPLAR.find(x => x.id === +m[1]);
+      const o = g && g.cumleler[+m[2]];
+      return o && { id, tur: 'Cümle', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: g.baslik };
+    }
+    if ((m = /^s(\d+)$/.exec(id))) {
+      const n = +m[1];
+      return n >= 1 && n <= 1000 && { id, tur: 'Sayı', fr: frNum(n), tr: String(n), trSoz: trNum(n), konu: '1–1000' };
+    }
+    return null;
+  }
+  const hafizaOgeleri = () => Object.keys(hafiza).map(ogeBul).filter(Boolean);
+
+  // ---------- Sesli okuma ----------
+  const TTS = 'speechSynthesis' in window;
+  let sesFr = null, sesTr = null, sesYuklendi = false;
+  function sesSec() {
+    const v = speechSynthesis.getVoices();
+    sesYuklendi = v.length > 0;
+    sesFr = v.find(x => /^fr[-_]FR$/i.test(x.lang)) || v.find(x => /^fr/i.test(x.lang)) || null;
+    sesTr = v.find(x => /^tr/i.test(x.lang)) || null;
+  }
+  if (TTS) { sesSec(); speechSynthesis.onvoiceschanged = sesSec; }
+
+  let calanEl = null;
+  function konus(metin, dil, el) {
+    if (!TTS) { bildir('Bu cihazda sesli okuma desteklenmiyor.'); return; }
+    // Türkçe ses yüklü değilse Fransızca/İngilizce sesle Türkçe okutma (kulağa kötü gelir)
+    if (dil === 'tr' && sesYuklendi && !sesTr) return;
+    speechSynthesis.cancel();
+    if (calanEl) calanEl.classList.remove('caliyor');
+    const u = new SpeechSynthesisUtterance(temizFr(metin));
+    u.lang = dil === 'tr' ? 'tr-TR' : 'fr-FR';
+    const ses = dil === 'tr' ? sesTr : sesFr;
+    if (ses) u.voice = ses;
+    u.rate = dil === 'tr' ? 1 : 0.85;
+    if (el) {
+      el.classList.add('caliyor');
+      calanEl = el;
+      u.onend = u.onerror = () => el.classList.remove('caliyor');
+    }
+    speechSynthesis.speak(u);
+  }
+  const oku = (fr, el) => konus(fr, 'fr', el);
+
+  // ---------- Konuşma tanıma ----------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let aktifDinleme = null;
+  const HATA_MESAJ = {
+    'not-allowed': 'Mikrofon izni verilmedi. Ayarlar\'dan mikrofon ve konuşma tanıma iznini aç.',
+    'service-not-allowed': 'Konuşma tanıma kapalı. iPhone\'da Ayarlar > Siri\'den "Siri ve Dikte"yi aç.',
+    'no-speech': 'Ses duyulmadı, tekrar dene.',
+    'network': 'Konuşma tanıma için internet bağlantısı gerekiyor.',
+    'audio-capture': 'Mikrofon bulunamadı.',
+    'aborted': ''
+  };
+
+  // Fransızca dinler; olay sırası: basla() -> sonuc(metin, guven) | hata(mesaj) -> bitti()
+  function tani({ basla, sonuc, hata, bitti }) {
+    if (!SR) {
+      bildir('Bu tarayıcıda konuşma tanıma yok. iPhone\'da Safari, bilgisayarda Chrome kullan.');
+      return;
+    }
+    if (aktifDinleme) { aktifDinleme.abort(); aktifDinleme = null; }
+    if (TTS) speechSynthesis.cancel();
+    const rec = new SR();
+    rec.lang = 'fr-FR';
+    rec.interimResults = false;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    let cevapGeldi = false;
+    rec.onresult = e => {
+      cevapGeldi = true;
+      const ilk = e.results[0][0];
+      sonuc(ilk.transcript, ilk.confidence);
+    };
+    rec.onerror = e => {
+      cevapGeldi = true;
+      const m = e.error in HATA_MESAJ ? HATA_MESAJ[e.error] : 'Bir sorun oldu (' + e.error + '), tekrar dene.';
+      if (m) hata(m);
+    };
+    rec.onend = () => {
+      if (!cevapGeldi) hata(HATA_MESAJ['no-speech']);
+      if (aktifDinleme === rec) aktifDinleme = null;
+      bitti();
+    };
+    aktifDinleme = rec;
+    basla();
+    try { rec.start(); } catch (err) { aktifDinleme = null; bitti(); bildir('Mikrofon başlatılamadı, tekrar dene.'); }
+  }
+
+  const guvenYazi = g => (g > 0 ? ' (güven %' + Math.round(g * 100) + ')' : '');
+
+  // Kelime/cümle listesindeki "Sen söyle"
+  function listedeDinle(hedef, id, kartEl) {
+    const mikBtn = kartEl.querySelector('.mik');
+    const duyulanEl = kartEl.querySelector('.duyulan');
+    const sonucEl = kartEl.querySelector('.sonuc');
+    tani({
+      basla() {
+        mikBtn.classList.add('dinliyor');
+        mikBtn.textContent = '🎙️ Dinliyorum…';
+        sonucGoster(sonucEl, undefined);
+        duyulanEl.textContent = '';
+      },
+      sonuc(metin, guven) {
+        const { dogru, sebep } = kontrol(hedef, metin, guven);
+        denemeKaydet(id, dogru);
+        sonucGoster(sonucEl, dogru);
+        duyulanEl.textContent = 'Duyulan: ' + metin + guvenYazi(guven) + (sebep === 'emin-degil' ? ' — net anlaşılmadı' : '');
+      },
+      hata(m) { duyulanEl.textContent = m; },
+      bitti() {
+        mikBtn.classList.remove('dinliyor');
+        mikBtn.textContent = '🎤 Sen söyle';
+      }
+    });
+  }
+
+  function sonucGoster(el, dogru) {
+    if (dogru === undefined) { el.className = el.className.replace(/ ?(iyi|kotu)/g, ''); el.textContent = ''; return; }
+    el.classList.remove('iyi', 'kotu');
+    el.classList.add(dogru ? 'iyi' : 'kotu');
+    el.textContent = dogru ? '✓' : '✗';
+    el.setAttribute('aria-label', dogru ? 'Doğru' : 'Yanlış');
+  }
+
+  // ---------- Ekranlar ----------
+  let aktifOgeler = [];  // açık listedeki kelime/cümleler
+  let aktifOnek = '';
+
+  function ust(metin, geriHedef) {
+    baslik.textContent = metin;
+    geri.hidden = geriHedef === undefined;
+    geri.dataset.hedef = geriHedef || '';
+  }
+
+  function anaSayfa() {
+    ust('Fransızca Kelime Hazinesi');
+    const n = hafizaOgeleri().length;
+    const alt = n >= ALISTIRMA_KILIDI ? `Hafızada ${n} öğe · ${SORU_SAYISI} karışık soru` : `🔒 Açılması için ${n}/${ALISTIRMA_KILIDI} öğe çalış`;
+    app.innerHTML = `
+      <nav class="ana">
+        <a class="ana-kart mavi" href="#/kelime">
+          <span class="ana-ikon">📚</span>
+          <span class="ana-yazi"><b>KELİME</b><span>60 set · 720 kelime</span></span>
+        </a>
+        <a class="ana-kart beyaz" href="#/sayilar/1">
+          <span class="ana-ikon">🔢</span>
+          <span class="ana-yazi"><b>1–1000 SAYILAR</b><span>Dokun, Fransızcasını dinle</span></span>
+        </a>
+        <a class="ana-kart kirmizi" href="#/cumleler">
+          <span class="ana-ikon">💬</span>
+          <span class="ana-yazi"><b>GÜNLÜK CÜMLELER</b><span>10 grup · 100 cümle</span></span>
+        </a>
+        <a class="ana-kart lacivert" href="#/alistirma">
+          <span class="ana-ikon">🎯</span>
+          <span class="ana-yazi"><b>ALIŞTIRMA</b><span>${alt}</span></span>
+        </a>
+      </nav>`;
+  }
+
+  function grupListesi(gruplar, alan, yol, onekHarf) {
+    return '<ul class="setler">' + gruplar.map(g => {
+      const adet = g[alan].length;
+      const d = dogruSayisi(onekHarf + g.id + '-', adet);
+      return `<li><a class="set" href="#/${yol}/${g.id}">
+          <span class="set-no">${g.id}</span>
+          <span class="set-ad"><b>${esc(g.baslik)}</b><span>${esc(g.baslik_fr)}</span></span>
+          <span class="set-ilerleme${d === adet ? ' tamam' : ''}">${d ? '✓ ' + d + '/' + adet : adet}</span>
+        </a></li>`;
+    }).join('') + '</ul>';
+  }
+
+  function ogeListesi(grup, ogeler, onek, ipucu) {
+    aktifOgeler = ogeler;
+    aktifOnek = onek;
+    app.innerHTML = `
+      <div class="set-baslik"><b>${esc(grup.baslik)}</b><span>${esc(grup.baslik_fr)}</span></div>
+      <p class="ipucu">${ipucu}</p>
+      <ul class="ogeler">` + ogeler.map((o, i) => `
+        <li class="oge" data-i="${i}">
+          <button class="dinle" data-i="${i}">
+            <span class="fr">🔊 ${frHtml(o.fr)}</span>
+            <span class="tr">${esc(o.tr)}</span>
+          </button>
+          <div class="alt">
+            <button class="mik" data-i="${i}">🎤 Sen söyle</button>
+            <span class="duyulan"></span>
+            <span class="sonuc"></span>
+          </div>
+        </li>`).join('') + '</ul>';
+    app.querySelectorAll('.oge').forEach(li => {
+      sonucGoster(li.querySelector('.sonuc'), sonDurum(onek + li.dataset.i));
+    });
+  }
+
+  function sayilar(blok) {
+    blok = Math.min(10, Math.max(1, blok || 1));
+    ust('1–1000 Sayılar', '');
+    const bas = (blok - 1) * 100 + 1, son = blok * 100;
+    let sekmeler = '';
+    for (let b = 1; b <= 10; b++) {
+      const a = (b - 1) * 100 + 1, z = b * 100;
+      sekmeler += `<a class="sekme${b === blok ? ' secili' : ''}" href="#/sayilar/${b}">${a}–${z}</a>`;
+    }
+    let satirlar = '';
+    for (let n = bas; n <= son; n++) {
+      satirlar += `<li><button class="sayi${hafiza['s' + n] ? ' dinlendi' : ''}" data-n="${n}">
+          <span class="rakam">${n}</span>
+          <span class="sayi-yazi"><span class="fr">${frNum(n)}</span><span class="tr">${trNum(n)}</span></span>
+          <span class="hoparlor">🔊</span>
+        </button></li>`;
+    }
+    app.innerHTML = `<div class="sekmeler">${sekmeler}</div><ul class="sayilar">${satirlar}</ul>`;
+    const secili = app.querySelector('.sekme.secili');
+    if (secili) secili.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }
+
+  // ---------- Alıştırma ----------
+  let oyun = null;  // { sorular, i, cevaplar: [{oge, dogru, duyulan}], cevaplandi }
+
+  function alistirmaGiris() {
+    ust('Alıştırma', '');
+    const ogeler = hafizaOgeleri();
+    const n = ogeler.length;
+    const say = t => ogeler.filter(o => o.tur === t).length;
+    if (n < ALISTIRMA_KILIDI) {
+      const yuzde = Math.round((n / ALISTIRMA_KILIDI) * 100);
+      app.innerHTML = `
+        <div class="kilit">
+          <div class="kilit-ikon">🔒</div>
+          <b>Alıştırma ${ALISTIRMA_KILIDI} öğe çalışınca açılır</b>
+          <div class="cubuk"><div style="width:${yuzde}%"></div></div>
+          <p class="kilit-sayi">${n} / ${ALISTIRMA_KILIDI}</p>
+          <p class="ipucu">Hafızaya giren öğeler:<br>
+            • <b>Kelime</b> ve <b>cümlelerde</b> “🎤 Sen söyle” ile denediklerin<br>
+            • <b>Sayılarda</b> dokunup dinlediklerin</p>
+          <p class="ipucu">Şu an: ${say('Kelime')} kelime · ${say('Cümle')} cümle · ${say('Sayı')} sayı</p>
+        </div>`;
+      return;
+    }
+    const sonlar = gecmis.slice(-5).reverse().map(g => {
+      const t = new Date(g.t);
+      const tarih = t.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) + ' ' + t.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      return `<li><span>${tarih}</span><b>${g.dogru}/${g.toplam}</b></li>`;
+    }).join('');
+    const trYok = TTS && sesYuklendi && !sesTr;
+    app.innerHTML = `
+      <div class="alistirma-giris">
+        <p class="ipucu">Türkçesi yazılır${trYok ? '' : ' ve okunur'}, sen <b>Fransızcasını söylersin</b>. Hafızandaki öğelerden karışık ${SORU_SAYISI} soru; daha önce yanlış yaptıkların daha sık gelir.</p>
+        <button class="basla">▶ Alıştırmayı başlat</button>
+        <div class="istatistik">
+          <div><b>${n}</b><span>hafızada</span></div>
+          <div><b>${say('Kelime')}</b><span>kelime</span></div>
+          <div><b>${say('Sayı')}</b><span>sayı</span></div>
+          <div><b>${say('Cümle')}</b><span>cümle</span></div>
+        </div>
+        ${sonlar ? `<h3>Son alıştırmalar</h3><ul class="gecmis">${sonlar}</ul>` : ''}
+        ${trYok ? '<p class="ipucu"><small>Not: Bu cihazda Türkçe ses yüklü olmadığı için sorular yalnızca yazılı gösterilecek.</small></p>' : ''}
+      </div>`;
+  }
+
+  function soruSec(adet) {
+    const kalan = hafizaOgeleri();
+    // Yanlış oranı yüksek ve son denemesi yanlış olanlar daha sık seçilir
+    const agirlik = o => {
+      const h = hafiza[o.id], top = h.d + h.y;
+      return 0.5 + (top ? h.y / top : 0.5) * 2 + (h.sd === false ? 1 : 0);
+    };
+    const secilen = [];
+    while (secilen.length < adet && kalan.length) {
+      const toplam = kalan.reduce((a, o) => a + agirlik(o), 0);
+      let r = Math.random() * toplam, i = 0;
+      for (; i < kalan.length - 1; i++) { r -= agirlik(kalan[i]); if (r <= 0) break; }
+      secilen.push(kalan.splice(i, 1)[0]);
+    }
+    return secilen;
+  }
+
+  function alistirmaBaslat() {
+    oyun = { sorular: soruSec(SORU_SAYISI), i: 0, cevaplar: [], cevaplandi: false };
+    // Soruyu tıklamanın içinde doğrudan göster: iPhone sesli okumayı yalnızca dokunuşla başlatır
+    if (location.hash !== '#/alistirma/oyun') history.pushState(null, '', '#/alistirma/oyun');
+    soruGoster();
+    window.scrollTo(0, 0);
+  }
+
+  function soruGoster() {
+    const toplam = oyun.sorular.length;
+    if (oyun.i >= toplam) return alistirmaSonu();
+    const o = oyun.sorular[oyun.i];
+    const dogruSay = oyun.cevaplar.filter(c => c.dogru).length;
+    oyun.cevaplandi = false;
+    ust('Alıştırma', 'alistirma');
+    app.innerHTML = `
+      <div class="oyun">
+        <div class="cubuk"><div style="width:${(oyun.i / toplam) * 100}%"></div></div>
+        <div class="oyun-ust">
+          <span>Soru <b>${oyun.i + 1}</b>/${toplam}</span>
+          <span class="etiket ${o.tur === 'Sayı' ? 'sayi-et' : o.tur === 'Cümle' ? 'cumle-et' : ''}">${o.tur}${o.tur === 'Sayı' ? '' : ' · ' + esc(o.konu)}</span>
+          <span class="puan">✓ ${dogruSay}</span>
+        </div>
+        <div class="soru-kart">
+          <p class="soru-ipucu">Fransızcasını söyle:</p>
+          <div class="soru-tr${o.tur === 'Sayı' ? ' sayi-soru' : ''}">${esc(o.tr)}</div>
+          ${o.tur === 'Sayı' ? `<div class="soru-alt">${esc(o.trSoz)}</div>` : ''}
+          <button class="tr-dinle">🔊 Soruyu dinle</button>
+        </div>
+        <button class="buyuk-mik">🎤 Söyle</button>
+        <div class="cevap" hidden>
+          <div class="sonuc buyuk"></div>
+          <div class="cevap-metin">
+            <span class="cevap-baslik"></span>
+            <button class="cevap-dinle">🔊 ${frHtml(o.fr)}</button>
+            <span class="duyulan"></span>
+          </div>
+        </div>
+        <div class="oyun-alt">
+          <button class="gec">Bilmiyorum</button>
+          <button class="sonraki" hidden>Sonraki ›</button>
+        </div>
+      </div>`;
+    konus(o.trSoz, 'tr');
+  }
+
+  function cevapla(dogru, duyulanMetin) {
+    if (oyun.cevaplandi) return;
+    oyun.cevaplandi = true;
+    const o = oyun.sorular[oyun.i];
+    denemeKaydet(o.id, dogru);
+    oyun.cevaplar.push({ oge: o, dogru, duyulan: duyulanMetin });
+    const cevapEl = app.querySelector('.cevap');
+    cevapEl.hidden = false;
+    sonucGoster(cevapEl.querySelector('.sonuc'), dogru);
+    cevapEl.querySelector('.cevap-baslik').textContent = dogru ? 'Doğru!' : 'Doğrusu:';
+    cevapEl.classList.toggle('iyi', dogru);
+    cevapEl.classList.toggle('kotu', !dogru);
+    if (duyulanMetin) cevapEl.querySelector('.duyulan').textContent = 'Duyulan: ' + duyulanMetin;
+    app.querySelector('.buyuk-mik').hidden = true;
+    app.querySelector('.gec').hidden = true;
+    const sonraki = app.querySelector('.sonraki');
+    sonraki.hidden = false;
+    sonraki.textContent = oyun.i + 1 >= oyun.sorular.length ? 'Sonucu gör ›' : 'Sonraki ›';
+    if (!dogru) oku(o.fr, cevapEl.querySelector('.cevap-dinle'));
+  }
+
+  function oyundaDinle() {
+    const o = oyun.sorular[oyun.i];
+    const btn = app.querySelector('.buyuk-mik');
+    const bilgi = app.querySelector('.soru-ipucu');
+    tani({
+      basla() { btn.classList.add('dinliyor'); btn.textContent = '🎙️ Dinliyorum…'; },
+      sonuc(metin, guven) {
+        const { dogru, sebep } = kontrol(o.fr, metin, guven);
+        cevapla(dogru, metin + guvenYazi(guven) + (sebep === 'emin-degil' ? ' — net anlaşılmadı' : ''));
+      },
+      hata(m) { bilgi.textContent = m; },
+      bitti() { btn.classList.remove('dinliyor'); btn.textContent = '🎤 Tekrar söyle'; }
+    });
+  }
+
+  function alistirmaSonu() {
+    const toplam = oyun.cevaplar.length;
+    const dogru = oyun.cevaplar.filter(c => c.dogru).length;
+    if (!oyun.kaydedildi) {
+      gecmis.push({ t: Date.now(), dogru, toplam });
+      while (gecmis.length > 50) gecmis.shift();
+      yaz_(GECMIS, gecmis);
+      oyun.kaydedildi = true;
+    }
+    const yuzde = toplam ? Math.round((dogru / toplam) * 100) : 0;
+    const yorum = yuzde >= 90 ? 'Harika! 🎉' : yuzde >= 70 ? 'Çok iyi! 👏' : yuzde >= 50 ? 'İyi gidiyorsun 💪' : 'Tekrar yapalım, gelişeceksin 📚';
+    const yanlislar = oyun.cevaplar.filter(c => !c.dogru);
+    aktifOgeler = yanlislar.map(c => c.oge);
+    ust('Alıştırma Sonucu', 'alistirma');
+    app.innerHTML = `
+      <div class="sonuc-ekrani">
+        <div class="skor ${yuzde >= 70 ? 'iyi' : yuzde >= 50 ? 'orta' : 'kotu'}">${dogru}<small>/${toplam}</small></div>
+        <p class="yorum">${yorum}</p>
+        <div class="sonuc-butonlar">
+          <button class="basla">↻ Yeni alıştırma</button>
+          <a class="ikincil" href="#/">Ana sayfa</a>
+        </div>
+        ${yanlislar.length ? `<h3>Yanlış yaptıkların (${yanlislar.length})</h3><p class="ipucu">Bunlar sonraki alıştırmalarda daha sık sorulacak.</p>
+        <ul class="ogeler">${yanlislar.map((c, i) => `
+          <li class="oge"><button class="dinle" data-i="${i}">
+            <span class="fr">🔊 ${frHtml(c.oge.fr)}</span><span class="tr">${esc(c.oge.tr)}</span>
+          </button></li>`).join('')}</ul>` : '<p class="ipucu">Hiç yanlışın yok!</p>'}
+      </div>`;
+  }
+
+  // ---------- Yönlendirme ----------
+  function goster() {
+    if (aktifDinleme) { aktifDinleme.abort(); aktifDinleme = null; }
+    if (TTS) speechSynthesis.cancel();
+    const p = location.hash.replace(/^#\/?/, '').split('/');
+    const no = parseInt(p[1], 10);
+
+    if (p[0] === 'kelime' && no) {
+      const s = SETLER.find(x => x.id === no);
+      if (!s) return anaSayfa();
+      ust('Set ' + s.id, 'kelime');
+      ogeListesi(s, s.kelimeler, 'k' + s.id + '-', 'Kelimeye dokun → Fransızcasını dinle. <b>Sen söyle</b> → telaffuzunu kontrol et.');
+    } else if (p[0] === 'kelime') {
+      ust('Kelime Setleri', '');
+      app.innerHTML = grupListesi(SETLER, 'kelimeler', 'kelime', 'k');
+    } else if (p[0] === 'cumleler' && no) {
+      const g = GRUPLAR.find(x => x.id === no);
+      if (!g) return anaSayfa();
+      ust('Cümleler ' + g.id, 'cumleler');
+      ogeListesi(g, g.cumleler, 'c' + g.id + '-', 'Cümleye dokun → Fransızcasını dinle. <b>Sen söyle</b> → telaffuzunu kontrol et. <small>(e) = konuşan kadınsa sona -e eklenir.</small>');
+    } else if (p[0] === 'cumleler') {
+      ust('Günlük Cümleler', '');
+      app.innerHTML = grupListesi(GRUPLAR, 'cumleler', 'cumleler', 'c');
+    } else if (p[0] === 'sayilar') {
+      sayilar(no);
+    } else if (p[0] === 'alistirma' && p[1] === 'oyun' && oyun) {
+      soruGoster();
+    } else if (p[0] === 'alistirma') {
+      if (p[1]) { location.replace('#/alistirma'); return; }
+      oyun = null;
+      alistirmaGiris();
+    } else {
+      anaSayfa();
+    }
+    window.scrollTo(0, 0);
+  }
+
+  geri.addEventListener('click', () => {
+    const h = geri.dataset.hedef;
+    location.hash = h ? '#/' + h : '#/';
+  });
+
+  app.addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const c = btn.classList;
+    if (c.contains('sayi')) {
+      const n = parseInt(btn.dataset.n, 10);
+      dinlemeKaydet('s' + n);
+      btn.classList.add('dinlendi');
+      oku(frNum(n), btn);
+    } else if (c.contains('dinle')) {
+      oku(aktifOgeler[btn.dataset.i].fr, btn);
+    } else if (c.contains('mik')) {
+      const i = btn.dataset.i;
+      listedeDinle(aktifOgeler[i].fr, aktifOnek + i, btn.closest('.oge'));
+    } else if (c.contains('basla')) {
+      alistirmaBaslat();
+    } else if (!oyun) {
+      return;
+    } else if (c.contains('tr-dinle')) {
+      konus(oyun.sorular[oyun.i].trSoz, 'tr', btn);
+      if (TTS && sesYuklendi && !sesTr) bildir('Bu cihazda Türkçe ses yüklü değil.');
+    } else if (c.contains('buyuk-mik')) {
+      oyundaDinle();
+    } else if (c.contains('gec')) {
+      cevapla(false, '');
+    } else if (c.contains('cevap-dinle')) {
+      oku(oyun.sorular[oyun.i].fr, btn);
+    } else if (c.contains('sonraki')) {
+      oyun.i++;
+      soruGoster();
+      window.scrollTo(0, 0);
+    }
+  });
+
+  window.addEventListener('hashchange', goster);
+  goster();
+})();
