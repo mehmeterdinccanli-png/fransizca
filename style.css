@@ -264,3 +264,4 @@ h3 { font-size: 16px; margin: 22px 2px 8px; }
 .sonuc-butonlar { display: flex; flex-direction: column; gap: 10px; }
 .ikincil { padding: 14px; border-radius: 14px; border: 1px solid var(--cizgi); background: var(--kart); font-weight: 600; }
 .sonuc-ekrani .ogeler, .sonuc-ekrani h3, .sonuc-ekrani .ipucu { text-align: left; }
+.ana-kart.yesil { background: #1f7a4d; color: #fff; }

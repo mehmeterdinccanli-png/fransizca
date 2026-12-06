@@ -3,6 +3,7 @@
   const { frNum, trNum, temizFr, kontrol } = window.Mantik;
   const SETLER = window.KELIME_SETLERI;
   const GRUPLAR = window.CUMLE_GRUPLARI;
+  const SORULAR = window.SORU_GRUPLARI || [];
 
   const ALISTIRMA_KILIDI = 60;   // alıştırmanın açılması için hafızadaki en az öğe
   const SORU_SAYISI = 20;
@@ -27,7 +28,7 @@
 
   // ---------- Hafıza ----------
   // hafiza[id] = { d: doğru sayısı, y: yanlış sayısı, sd: son deneme doğru mu, son: zaman, dn: dinleme sayısı }
-  // id: k<set>-<sıra> (kelime), c<grup>-<sıra> (cümle), s<sayı> (sayı)
+  // id: k<set>-<sıra> (kelime), c<grup>-<sıra> (cümle), q<grup>-<sıra> (soru kelimesi), s<sayı> (sayı)
   const HAFIZA = 'fkh-hafiza';
   const GECMIS = 'fkh-gecmis';
   const oku_ = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
@@ -75,6 +76,11 @@
       const g = GRUPLAR.find(x => x.id === +m[1]);
       const o = g && g.cumleler[+m[2]];
       return o && { id, tur: 'Cümle', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: g.baslik };
+    }
+    if ((m = /^q(\d+)-(\d+)$/.exec(id))) {
+      const g = SORULAR.find(x => x.id === +m[1]);
+      const o = g && g.ogeler[+m[2]];
+      return o && { id, tur: 'Soru', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: g.baslik };
     }
     if ((m = /^s(\d+)$/.exec(id))) {
       const n = +m[1];
@@ -226,6 +232,10 @@
           <span class="ana-ikon">💬</span>
           <span class="ana-yazi"><b>GÜNLÜK CÜMLELER</b><span>10 grup · 100 cümle</span></span>
         </a>
+        <a class="ana-kart yesil" href="#/sorular">
+          <span class="ana-ikon">❓</span>
+          <span class="ana-yazi"><b>SORU KELİMELERİ</b><span>Kim, nerede, kaç tane, ne kadar…</span></span>
+        </a>
         <a class="ana-kart lacivert" href="#/alistirma">
           <span class="ana-ikon">🎯</span>
           <span class="ana-yazi"><b>ALIŞTIRMA</b><span>${alt}</span></span>
@@ -307,9 +317,9 @@
           <div class="cubuk"><div style="width:${yuzde}%"></div></div>
           <p class="kilit-sayi">${n} / ${ALISTIRMA_KILIDI}</p>
           <p class="ipucu">Hafızaya giren öğeler:<br>
-            • <b>Kelime</b> ve <b>cümlelerde</b> “🎤 Sen söyle” ile denediklerin<br>
+            • <b>Kelime</b>, <b>cümle</b> ve <b>soru kelimelerinde</b> “🎤 Sen söyle” ile denediklerin<br>
             • <b>Sayılarda</b> dokunup dinlediklerin</p>
-          <p class="ipucu">Şu an: ${say('Kelime')} kelime · ${say('Cümle')} cümle · ${say('Sayı')} sayı</p>
+          <p class="ipucu">Şu an: ${say('Kelime')} kelime · ${say('Cümle')} cümle · ${say('Soru')} soru · ${say('Sayı')} sayı</p>
         </div>`;
       return;
     }
@@ -486,6 +496,14 @@
     } else if (p[0] === 'cumleler') {
       ust('Günlük Cümleler', '');
       app.innerHTML = grupListesi(GRUPLAR, 'cumleler', 'cumleler', 'c');
+    } else if (p[0] === 'sorular' && no) {
+      const g = SORULAR.find(x => x.id === no);
+      if (!g) return anaSayfa();
+      ust('Sorular ' + g.id, 'sorular');
+      ogeListesi(g, g.ogeler, 'q' + g.id + '-', 'Dokun → Fransızcasını dinle. <b>Sen söyle</b> → telaffuzunu kontrol et. <small>(e) eril, (d) dişil.</small>');
+    } else if (p[0] === 'sorular') {
+      ust('Soru Kelimeleri', '');
+      app.innerHTML = grupListesi(SORULAR, 'ogeler', 'sorular', 'q');
     } else if (p[0] === 'sayilar') {
       sayilar(no);
     } else if (p[0] === 'alistirma' && p[1] === 'oyun' && oyun) {
