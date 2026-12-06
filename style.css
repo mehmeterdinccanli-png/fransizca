@@ -265,3 +265,20 @@ h3 { font-size: 16px; margin: 22px 2px 8px; }
 .ikincil { padding: 14px; border-radius: 14px; border: 1px solid var(--cizgi); background: var(--kart); font-weight: 600; }
 .sonuc-ekrani .ogeler, .sonuc-ekrani h3, .sonuc-ekrani .ipucu { text-align: left; }
 .ana-kart.yesil { background: #1f7a4d; color: #fff; }
+.ana-kart.turuncu { background: #d9661f; color: #fff; }
+.cekim-ac {
+  flex: 0 0 auto;
+  padding: 8px 14px; border-radius: 999px;
+  background: #eef4fb; color: var(--mavi); border: 1px solid #c9daf0;
+  font-size: 14px; font-weight: 600;
+}
+.cekim {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  padding: 0 12px 12px 16px;
+}
+.cekim-dinle {
+  text-align: left; padding: 8px 10px; border-radius: 10px;
+  background: var(--zemin); border: 1px solid var(--cizgi);
+  font-size: 15px; color: var(--yazi);
+}
+.cekim-dinle.caliyor { background: #eef4fb; border-color: var(--mavi); }

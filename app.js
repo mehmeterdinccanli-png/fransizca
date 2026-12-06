@@ -4,6 +4,15 @@
   const SETLER = window.KELIME_SETLERI;
   const GRUPLAR = window.CUMLE_GRUPLARI;
   const SORULAR = window.SORU_GRUPLARI || [];
+  const FIILLER = window.FIIL_GRUPLARI || [];
+
+  // Çekim satırları: [ekranda, sesli]  ör. ["il/elle parle", "il parle"]
+  const ZAMIR = [['je', 'je'], ['tu', 'tu'], ['il/elle', 'il'], ['nous', 'nous'], ['vous', 'vous'], ['ils/elles', 'ils']];
+  const cekimSatirlari = cekim => cekim.map((f, j) => {
+    const [g, s] = ZAMIR[j];
+    if (j === 0 && /^[aeiouyhâàéèêîïôûœ]/i.test(f)) return ["j'" + f, "j'" + f];
+    return [g + ' ' + f, s + ' ' + f];
+  });
 
   const ALISTIRMA_KILIDI = 60;   // alıştırmanın açılması için hafızadaki en az öğe
   const SORU_SAYISI = 20;
@@ -28,7 +37,7 @@
 
   // ---------- Hafıza ----------
   // hafiza[id] = { d: doğru sayısı, y: yanlış sayısı, sd: son deneme doğru mu, son: zaman, dn: dinleme sayısı }
-  // id: k<set>-<sıra> (kelime), c<grup>-<sıra> (cümle), q<grup>-<sıra> (soru kelimesi), s<sayı> (sayı)
+  // id: k<set>-<sıra> (kelime), c<grup>-<sıra> (cümle), q<grup>-<sıra> (soru kelimesi), f<grup>-<sıra> (fiil), s<sayı> (sayı)
   const HAFIZA = 'fkh-hafiza';
   const GECMIS = 'fkh-gecmis';
   const oku_ = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
@@ -81,6 +90,11 @@
       const g = SORULAR.find(x => x.id === +m[1]);
       const o = g && g.ogeler[+m[2]];
       return o && { id, tur: 'Soru', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: g.baslik };
+    }
+    if ((m = /^f(\d+)-(\d+)$/.exec(id))) {
+      const g = FIILLER.find(x => x.id === +m[1]);
+      const o = g && g.ogeler[+m[2]];
+      return o && { id, tur: 'Fiil', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: g.baslik };
     }
     if ((m = /^s(\d+)$/.exec(id))) {
       const n = +m[1];
@@ -236,6 +250,10 @@
           <span class="ana-ikon">❓</span>
           <span class="ana-yazi"><b>SORU KELİMELERİ</b><span>Kim, nerede, kaç tane, ne kadar…</span></span>
         </a>
+        <a class="ana-kart turuncu" href="#/fiiller">
+          <span class="ana-ikon">🏃</span>
+          <span class="ana-yazi"><b>FİİLLER VE ÇEKİMLER</b><span>3 grup · ${FIILLER.reduce((a, g) => a + g.ogeler.length, 0)} fiil</span></span>
+        </a>
         <a class="ana-kart lacivert" href="#/alistirma">
           <span class="ana-ikon">🎯</span>
           <span class="ana-yazi"><b>ALIŞTIRMA</b><span>${alt}</span></span>
@@ -269,9 +287,12 @@
           </button>
           <div class="alt">
             <button class="mik" data-i="${i}">🎤 Sen söyle</button>
+            ${o.cekim ? `<button class="cekim-ac" data-i="${i}">Çekim ▾</button>` : ''}
             <span class="duyulan"></span>
             <span class="sonuc"></span>
           </div>
+          ${o.cekim ? `<div class="cekim" hidden>${cekimSatirlari(o.cekim).map(([g], j) =>
+            `<button class="cekim-dinle" data-i="${i}" data-j="${j}">🔊 ${esc(g)}</button>`).join('')}</div>` : ''}
         </li>`).join('') + '</ul>';
     app.querySelectorAll('.oge').forEach(li => {
       sonucGoster(li.querySelector('.sonuc'), sonDurum(onek + li.dataset.i));
@@ -317,9 +338,9 @@
           <div class="cubuk"><div style="width:${yuzde}%"></div></div>
           <p class="kilit-sayi">${n} / ${ALISTIRMA_KILIDI}</p>
           <p class="ipucu">Hafızaya giren öğeler:<br>
-            • <b>Kelime</b>, <b>cümle</b> ve <b>soru kelimelerinde</b> “🎤 Sen söyle” ile denediklerin<br>
+            • <b>Kelime</b>, <b>cümle</b>, <b>soru kelimesi</b> ve <b>fiillerde</b> “🎤 Sen söyle” ile denediklerin<br>
             • <b>Sayılarda</b> dokunup dinlediklerin</p>
-          <p class="ipucu">Şu an: ${say('Kelime')} kelime · ${say('Cümle')} cümle · ${say('Soru')} soru · ${say('Sayı')} sayı</p>
+          <p class="ipucu">Şu an: ${say('Kelime')} kelime · ${say('Cümle')} cümle · ${say('Soru')} soru · ${say('Fiil')} fiil · ${say('Sayı')} sayı</p>
         </div>`;
       return;
     }
@@ -504,6 +525,14 @@
     } else if (p[0] === 'sorular') {
       ust('Soru Kelimeleri', '');
       app.innerHTML = grupListesi(SORULAR, 'ogeler', 'sorular', 'q');
+    } else if (p[0] === 'fiiller' && no) {
+      const g = FIILLER.find(x => x.id === no);
+      if (!g) return anaSayfa();
+      ust(g.id + '. grup', 'fiiller');
+      ogeListesi(g, g.ogeler, 'f' + g.id + '-', 'Fiile dokun → mastarını dinle. <b>Çekim</b> → şimdiki zaman (présent) çekimini aç, her satıra dokunup dinle.');
+    } else if (p[0] === 'fiiller') {
+      ust('Fiiller ve Çekimler', '');
+      app.innerHTML = '<p class="ipucu">Fransızca fiiller mastar ekine göre 3 gruba ayrılır: <b>1. grup</b> -er ile biter, düzenlidir. <b>2. grup</b> -ir ile biter, çoğulda -iss- alır. <b>3. grup</b> düzensizdir, ezberlenir.</p>' + grupListesi(FIILLER, 'ogeler', 'fiiller', 'f');
     } else if (p[0] === 'sayilar') {
       sayilar(no);
     } else if (p[0] === 'alistirma' && p[1] === 'oyun' && oyun) {
@@ -534,6 +563,12 @@
       oku(frNum(n), btn);
     } else if (c.contains('dinle')) {
       oku(aktifOgeler[btn.dataset.i].fr, btn);
+    } else if (c.contains('cekim-ac')) {
+      const kutu = btn.closest('.oge').querySelector('.cekim');
+      kutu.hidden = !kutu.hidden;
+      btn.textContent = kutu.hidden ? 'Çekim ▾' : 'Çekim ▴';
+    } else if (c.contains('cekim-dinle')) {
+      oku(cekimSatirlari(aktifOgeler[btn.dataset.i].cekim)[btn.dataset.j][1], btn);
     } else if (c.contains('mik')) {
       const i = btn.dataset.i;
       listedeDinle(aktifOgeler[i].fr, aktifOnek + i, btn.closest('.oge'));
