@@ -5,6 +5,7 @@
   const GRUPLAR = window.CUMLE_GRUPLARI;
   const SORULAR = window.SORU_GRUPLARI || [];
   const FIILLER = window.FIIL_GRUPLARI || [];
+  const TANITIM = window.TANITIM_GRUPLARI || [];
 
   // Çekim satırları: [ekranda, sesli]  ör. ["il/elle parle", "il parle"]
   const ZAMIR = [['je', 'je'], ['tu', 'tu'], ['il/elle', 'il'], ['nous', 'nous'], ['vous', 'vous'], ['ils/elles', 'ils']];
@@ -37,7 +38,7 @@
 
   // ---------- Hafıza ----------
   // hafiza[id] = { d: doğru sayısı, y: yanlış sayısı, sd: son deneme doğru mu, son: zaman, dn: dinleme sayısı }
-  // id: k<set>-<sıra> (kelime), c<grup>-<sıra> (cümle), q<grup>-<sıra> (soru kelimesi), f<grup>-<sıra> (fiil), s<sayı> (sayı)
+  // id: k<set>-<sıra> (kelime), c<grup>-<sıra> (cümle), q<grup>-<sıra> (soru kelimesi), f<grup>-<sıra> (fiil), t<grup>-<sıra> (tanıtım), s<sayı> (sayı)
   const HAFIZA = 'fkh-hafiza';
   const GECMIS = 'fkh-gecmis';
   const oku_ = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
@@ -95,6 +96,11 @@
       const g = FIILLER.find(x => x.id === +m[1]);
       const o = g && g.ogeler[+m[2]];
       return o && { id, tur: 'Fiil', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: g.baslik };
+    }
+    if ((m = /^t(\d+)-(\d+)$/.exec(id))) {
+      const g = TANITIM.find(x => x.id === +m[1]);
+      const o = g && g.ogeler[+m[2]];
+      return o && { id, tur: 'Tanıtım', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: g.baslik };
     }
     if ((m = /^s(\d+)$/.exec(id))) {
       const n = +m[1];
@@ -254,6 +260,10 @@
           <span class="ana-ikon">🏃</span>
           <span class="ana-yazi"><b>FİİLLER VE ÇEKİMLER</b><span>3 grup · ${FIILLER.reduce((a, g) => a + g.ogeler.length, 0)} fiil</span></span>
         </a>
+        <a class="ana-kart mor" href="#/tanitim">
+          <span class="ana-ikon">🙋‍♂️</span>
+          <span class="ana-yazi"><b>KENDİMİ TANITIYORUM</b><span>Ezber metni · ${TANITIM.reduce((a, g) => a + g.ogeler.length, 0)} cümle</span></span>
+        </a>
         <a class="ana-kart lacivert" href="#/alistirma">
           <span class="ana-ikon">🎯</span>
           <span class="ana-yazi"><b>ALIŞTIRMA</b><span>${alt}</span></span>
@@ -340,7 +350,7 @@
           <p class="ipucu">Hafızaya giren öğeler:<br>
             • <b>Kelime</b>, <b>cümle</b>, <b>soru kelimesi</b> ve <b>fiillerde</b> “🎤 Sen söyle” ile denediklerin<br>
             • <b>Sayılarda</b> dokunup dinlediklerin</p>
-          <p class="ipucu">Şu an: ${say('Kelime')} kelime · ${say('Cümle')} cümle · ${say('Soru')} soru · ${say('Fiil')} fiil · ${say('Sayı')} sayı</p>
+          <p class="ipucu">Şu an: ${say('Kelime')} kelime · ${say('Cümle')} cümle · ${say('Soru')} soru · ${say('Fiil')} fiil · ${say('Tanıtım')} tanıtım · ${say('Sayı')} sayı</p>
         </div>`;
       return;
     }
@@ -498,6 +508,7 @@
   function goster() {
     if (aktifDinleme) { aktifDinleme.abort(); aktifDinleme = null; }
     if (TTS) speechSynthesis.cancel();
+    app.classList.remove('tr-gizli');
     const p = location.hash.replace(/^#\/?/, '').split('/');
     const no = parseInt(p[1], 10);
 
@@ -525,6 +536,26 @@
     } else if (p[0] === 'sorular') {
       ust('Soru Kelimeleri', '');
       app.innerHTML = grupListesi(SORULAR, 'ogeler', 'sorular', 'q');
+    } else if (p[0] === 'tanitim' && p[1] === 'metin') {
+      ust('Tam Metin', 'tanitim');
+      aktifOgeler = TANITIM.map(g => ({ fr: g.ogeler.map(o => o.fr).join(' ') }));
+      app.innerHTML = '<p class="ipucu">Paragrafa dokun → baştan sona dinle. Türkçesini kapatıp kendini dene: <button class="tr-gizle">Türkçeyi gizle</button></p>' +
+        TANITIM.map((g, i) => `
+        <div class="paragraf-kutu">
+          <h3>${g.id}. ${esc(g.baslik)}</h3>
+          <button class="dinle paragraf" data-i="${i}">
+            <span class="fr">🔊 ${esc(aktifOgeler[i].fr)}</span>
+            <span class="tr">${esc(g.ogeler.map(o => o.tr).join(' '))}</span>
+          </button>
+        </div>`).join('');
+    } else if (p[0] === 'tanitim' && no) {
+      const g = TANITIM.find(x => x.id === no);
+      if (!g) return anaSayfa();
+      ust('Tanıtım ' + g.id, 'tanitim');
+      ogeListesi(g, g.ogeler, 't' + g.id + '-', 'Cümleye dokun → dinle. <b>Sen söyle</b> → ezberini ve telaffuzunu kontrol et.');
+    } else if (p[0] === 'tanitim') {
+      ust('Kendimi Tanıtıyorum', '');
+      app.innerHTML = '<a class="tam-metin" href="#/tanitim/metin">📜 Tam metni gör ve dinle</a>' + grupListesi(TANITIM, 'ogeler', 'tanitim', 't');
     } else if (p[0] === 'fiiller' && no) {
       const g = FIILLER.find(x => x.id === no);
       if (!g) return anaSayfa();
@@ -563,6 +594,9 @@
       oku(frNum(n), btn);
     } else if (c.contains('dinle')) {
       oku(aktifOgeler[btn.dataset.i].fr, btn);
+    } else if (c.contains('tr-gizle')) {
+      const gizli = app.classList.toggle('tr-gizli');
+      btn.textContent = gizli ? 'Türkçeyi göster' : 'Türkçeyi gizle';
     } else if (c.contains('cekim-ac')) {
       const kutu = btn.closest('.oge').querySelector('.cekim');
       kutu.hidden = !kutu.hidden;

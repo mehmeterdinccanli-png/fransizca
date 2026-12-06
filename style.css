@@ -282,3 +282,16 @@ h3 { font-size: 16px; margin: 22px 2px 8px; }
   font-size: 15px; color: var(--yazi);
 }
 .cekim-dinle.caliyor { background: #eef4fb; border-color: var(--mavi); }
+.ana-kart.mor { background: #6b3fa0; color: #fff; }
+.tam-metin {
+  display: block; margin: 0 0 12px; padding: 14px 16px; border-radius: 14px;
+  background: #6b3fa0; color: #fff; font-weight: 700; text-decoration: none; text-align: center;
+}
+.paragraf-kutu h3 { margin: 16px 4px 6px; font-size: 16px; }
+.dinle.paragraf { flex-direction: column; align-items: stretch; gap: 8px; }
+.dinle.paragraf .fr { font-size: 17px; font-weight: 500; line-height: 1.5; }
+.dinle.paragraf .tr { text-align: left; font-size: 14px; color: var(--soluk); line-height: 1.45; }
+.tr-gizli .paragraf .tr { visibility: hidden; height: 0; }
+.tr-gizle { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--cizgi); background: #fff; font-size: 13px; }
+.dinle.paragraf { background: var(--kart); border: 1px solid var(--cizgi); border-radius: 14px; padding: 14px 16px; }
+.dinle.paragraf.caliyor { background: #eaf0fa; }
