@@ -122,10 +122,16 @@
   if (TTS) { sesSec(); speechSynthesis.onvoiceschanged = sesSec; }
 
   let calanEl = null;
-  function konus(metin, dil, el) {
+  function konus(metin, dil, el, sonra) {
     if (!TTS) { bildir('Bu cihazda sesli okuma desteklenmiyor.'); return; }
     // Türkçe ses yüklü değilse Fransızca/İngilizce sesle Türkçe okutma (kulağa kötü gelir)
     if (dil === 'tr' && sesYuklendi && !sesTr) return;
+    if (sonra) {
+      // Bu okuma bitince sıradakini başlat (ör. önce Fransızca, sonra Türkçe)
+      const u0 = konus(metin, dil, el);
+      if (u0) { const eski = u0.onend; u0.onend = () => { if (eski) eski(); sonra(); }; }
+      return u0;
+    }
     speechSynthesis.cancel();
     if (calanEl) calanEl.classList.remove('caliyor');
     const u = new SpeechSynthesisUtterance(temizFr(metin));
@@ -139,6 +145,7 @@
       u.onend = u.onerror = () => el.classList.remove('caliyor');
     }
     speechSynthesis.speak(u);
+    return u;
   }
   const oku = (fr, el) => konus(fr, 'fr', el);
 
@@ -263,6 +270,10 @@
         <a class="ana-kart mor" href="#/tanitim">
           <span class="ana-ikon">🙋‍♂️</span>
           <span class="ana-yazi"><b>KENDİMİ TANITIYORUM</b><span>Ezber metni · ${TANITIM.reduce((a, g) => a + g.ogeler.length, 0)} cümle</span></span>
+        </a>
+        <a class="ana-kart camgobegi" href="#/kamera">
+          <span class="ana-ikon">📷</span>
+          <span class="ana-yazi"><b>GÖRÜNTÜLEME AÇMA</b><span>Kamerayı Fransızca yazıya tut, okunuşunu ve Türkçesini dinle</span></span>
         </a>
         <a class="ana-kart lacivert" href="#/alistirma">
           <span class="ana-ikon">🎯</span>
@@ -504,10 +515,259 @@
       </div>`;
   }
 
+  // ---------- Görüntüleme açma (kamera ile Fransızca yazı okuma) ----------
+  const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+  let kamAkis = null;        // MediaStream
+  let ocrIsci = null;        // Tesseract worker (Promise)
+  let kamTur = 0;            // ekran değişince eski işlerin sonucunu yok saymak için
+  let kamSonuc = { fr: '', tr: '' };
+
+  // Uygulamadaki tüm Fransızca öğeler: yazı birebir tutarsa çeviri internetsiz ve doğru gelir
+  let sozluk = null;
+  const anahtar = s => temizFr(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[’`´]/g, "'").replace(/[^a-z0-9']+/g, ' ').trim();
+  function sozlukBul(fr) {
+    if (!sozluk) {
+      sozluk = new Map();
+      const ekle = o => { const k = anahtar(o.fr); if (k && !sozluk.has(k)) sozluk.set(k, o.tr); };
+      SETLER.forEach(s => s.kelimeler.forEach(ekle));
+      [GRUPLAR.map(g => g.cumleler), SORULAR.map(g => g.ogeler), FIILLER.map(g => g.ogeler), TANITIM.map(g => g.ogeler)]
+        .forEach(l => l.forEach(a => a.forEach(ekle)));
+    }
+    return sozluk.get(anahtar(fr));
+  }
+
+  function kameraKapat() {
+    kamTur++;
+    if (kamAkis) { kamAkis.getTracks().forEach(t => t.stop()); kamAkis = null; }
+  }
+
+  function kameraEkrani() {
+    ust('Görüntüleme Açma', '');
+    kamSonuc = { fr: '', tr: '' };
+    app.innerHTML = `
+      <div class="kamera">
+        <div class="vizor">
+          <video playsinline muted autoplay></video>
+          <div class="cerceve"></div>
+          <div class="vizor-mesaj">Kamera açılıyor…</div>
+        </div>
+        <p class="ipucu">Fransızca yazıyı <b>çerçevenin içine</b> al, sabit tut ve <b>📸 Oku</b>'ya dokun. Önce Fransızca okunuşunu, sonra Türkçesini söylerim.</p>
+        <div class="kamera-butonlar">
+          <button class="cek">📸 Oku</button>
+          <label class="galeri">🖼️ Fotoğraftan<input type="file" accept="image/*" hidden></label>
+        </div>
+        <div class="kam-durum" hidden></div>
+        <div class="okuma" hidden>
+          <span class="okuma-baslik">Okunan Fransızca <small>(yanlış okunduysa düzeltebilirsin)</small></span>
+          <textarea class="okunan" rows="3" lang="fr" spellcheck="false"></textarea>
+          <button class="kam-fr">🔊 Fransızca okunuşunu dinle</button>
+          <span class="okuma-baslik">Türkçesi</span>
+          <div class="ceviri-tr"></div>
+          <div class="okuma-alt">
+            <button class="kam-tr">🔊 Türkçesini dinle</button>
+            <button class="kam-cevir">↻ Düzelttim, çevir</button>
+          </div>
+        </div>
+      </div>`;
+    kameraAc();
+  }
+
+  async function kameraAc() {
+    const tur = kamTur;
+    const video = app.querySelector('.vizor video');
+    const mesaj = app.querySelector('.vizor-mesaj');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      mesaj.textContent = 'Bu tarayıcıda canlı kamera yok. “🖼️ Fotoğraftan” ile fotoğraf çekebilirsin.';
+      return;
+    }
+    try {
+      const akis = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false
+      });
+      if (tur !== kamTur) { akis.getTracks().forEach(t => t.stop()); return; }
+      kamAkis = akis;
+      video.srcObject = akis;
+      await video.play().catch(() => {});
+      mesaj.hidden = true;
+    } catch (err) {
+      if (tur !== kamTur) return;
+      mesaj.textContent = err && err.name === 'NotAllowedError'
+        ? 'Kamera izni verilmedi. iPhone Ayarlar > Safari > Kamera\'dan izin ver ya da “🖼️ Fotoğraftan” kullan.'
+        : 'Kamera açılamadı. “🖼️ Fotoğraftan” ile fotoğraf çekebilirsin.';
+    }
+  }
+
+  function scriptYukle(src) {
+    return new Promise((ok, hata) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = ok; s.onerror = () => hata(new Error('yuklenemedi'));
+      document.head.appendChild(s);
+    });
+  }
+
+  function isciHazirla(durum) {
+    if (!ocrIsci) {
+      ocrIsci = (window.Tesseract ? Promise.resolve() : scriptYukle(TESSERACT_URL))
+        .then(() => window.Tesseract.createWorker('fra', 1, {
+          logger: m => {
+            if (m.status === 'loading language traineddata') durum('Fransızca okuma paketi indiriliyor (ilk sefer)… %' + Math.round((m.progress || 0) * 100));
+            else if (m.status === 'recognizing text') durum('Yazı okunuyor… %' + Math.round((m.progress || 0) * 100));
+          }
+        }))
+        .catch(err => { ocrIsci = null; throw err; });
+    }
+    return ocrIsci;
+  }
+
+  // Kameradaki görüntünün yalnızca çerçeve içini al
+  function kareAl() {
+    const video = app.querySelector('.vizor video');
+    const cerceve = app.querySelector('.cerceve');
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!kamAkis || !vw) return null;
+    const vr = video.getBoundingClientRect(), cr = cerceve.getBoundingClientRect();
+    const olcek = Math.max(vr.width / vw, vr.height / vh);       // object-fit: cover
+    const ox = (vw * olcek - vr.width) / 2, oy = (vh * olcek - vr.height) / 2;
+    const sx = (cr.left - vr.left + ox) / olcek, sy = (cr.top - vr.top + oy) / olcek;
+    const sw = cr.width / olcek, sh = cr.height / olcek;
+    return goruntuHazirla(video, sx, sy, sw, sh);
+  }
+
+  // Kırp, gerekirse büyüt/küçült, griye çevir (okuma doğruluğu artar)
+  function goruntuHazirla(kaynak, sx, sy, sw, sh) {
+    const hedefG = Math.min(2000, Math.max(1200, sw));
+    const k = hedefG / sw;
+    const c = document.createElement('canvas');
+    c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(kaynak, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    const img = x.getImageData(0, 0, c.width, c.height), d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      d[i] = d[i + 1] = d[i + 2] = g;
+    }
+    x.putImageData(img, 0, 0);
+    return c;
+  }
+
+  // Tanıyıcının çıkardığı gürültüyü ayıkla, satırları birleştir
+  function ocrTemizle(metin) {
+    return metin.split('\n')
+      .map(s => s.replace(/[|_~^<>{}\[\]\\=*#@$%]+/g, ' ').replace(/\s+/g, ' ').trim())
+      .filter(s => {
+        const harf = (s.match(/[a-zàâäæçéèêëîïôöœùûüÿ]/gi) || []).length;
+        return harf >= 2 && harf / s.replace(/\s/g, '').length >= 0.6;
+      })
+      .join(' ')
+      .replace(/-\s+(?=[a-zà-ÿ])/g, '')  // satır sonunda bölünmüş kelime
+      .replace(/\s+([,.!?;:])/g, '$1').replace(/([?!;:])(?=\S)/g, '$1 ')
+      .trim();
+  }
+
+  async function cevir(fr) {
+    const yerel = sozlukBul(fr);
+    if (yerel) return yerel;
+    try {
+      const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=fr&tl=tr&dt=t&q=' + encodeURIComponent(fr));
+      const j = await r.json();
+      const t = j[0].map(p => p[0]).join('').trim();
+      if (t) return t;
+    } catch (e) { /* yedeğe geç */ }
+    const r = await fetch('https://api.mymemory.translated.net/get?langpair=fr|tr&q=' + encodeURIComponent(fr.slice(0, 480)));
+    const j = await r.json();
+    const t = j && j.responseData && j.responseData.translatedText;
+    if (!t) throw new Error('ceviri yok');
+    return t;
+  }
+
+  function kamDurum(m) {
+    const el = app.querySelector('.kam-durum');
+    if (!el) return;
+    el.hidden = !m;
+    el.textContent = m || '';
+  }
+
+  // iPhone sesli okumayı yalnızca dokunuşla açar: dokunuş anında sessiz bir okuma yapıp kilidi aç
+  function sesKilidiAc() {
+    if (!TTS) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    speechSynthesis.speak(u);
+  }
+
+  async function goruntuOku(canvas) {
+    const tur = kamTur;
+    const btn = app.querySelector('.cek');
+    btn.disabled = true;
+    kamDurum('Yazı okunuyor…');
+    try {
+      const isci = await isciHazirla(m => { if (tur === kamTur) kamDurum(m); });
+      if (tur !== kamTur) return;
+      const { data } = await isci.recognize(canvas);
+      if (tur !== kamTur) return;
+      const fr = ocrTemizle(data.text || '');
+      if (!fr) {
+        kamDurum('Fransızca yazı bulunamadı. Yazıyı çerçeveye yaklaştır, ışığı artır ve tekrar dene.');
+        return;
+      }
+      kamDurum('');
+      app.querySelector('.okuma').hidden = false;
+      app.querySelector('.okunan').value = fr;
+      await cevirVeSoyle(fr, tur);
+    } catch (err) {
+      if (tur === kamTur) kamDurum('Okuma yapılamadı. İlk kullanımda internet bağlantısı gerekiyor; bağlantını kontrol edip tekrar dene.');
+    } finally {
+      if (tur === kamTur) btn.disabled = false;
+    }
+  }
+
+  async function cevirVeSoyle(fr, tur) {
+    const trEl = app.querySelector('.ceviri-tr');
+    kamSonuc = { fr, tr: '' };
+    trEl.textContent = 'Çevriliyor…';
+    // Çeviri gelene kadar Fransızcayı okumaya başla
+    let frBitti = false, trHazir = null;
+    const sonraTr = () => { frBitti = true; if (trHazir) konus(trHazir, 'tr', app.querySelector('.kam-tr')); };
+    konus(fr, 'fr', app.querySelector('.kam-fr'), sonraTr);
+    try {
+      const tr = await cevir(fr);
+      if (tur !== kamTur) return;
+      kamSonuc.tr = tr;
+      trEl.textContent = tr;
+      trHazir = tr;
+      if (frBitti) konus(tr, 'tr', app.querySelector('.kam-tr'));
+    } catch (e) {
+      if (tur === kamTur) trEl.textContent = 'Çeviri için internet bağlantısı gerekiyor.';
+    }
+  }
+
+  function fotograftanOku(dosya) {
+    const url = URL.createObjectURL(dosya);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      goruntuOku(goruntuHazirla(img, 0, 0, img.naturalWidth, img.naturalHeight));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); kamDurum('Fotoğraf açılamadı.'); };
+    img.src = url;
+  }
+
+  app.addEventListener('change', e => {
+    if (e.target.matches('.galeri input') && e.target.files[0]) {
+      sesKilidiAc();
+      fotograftanOku(e.target.files[0]);
+      e.target.value = '';
+    }
+  });
+
   // ---------- Yönlendirme ----------
   function goster() {
     if (aktifDinleme) { aktifDinleme.abort(); aktifDinleme = null; }
     if (TTS) speechSynthesis.cancel();
+    kameraKapat();
     app.classList.remove('tr-gizli');
     const p = location.hash.replace(/^#\/?/, '').split('/');
     const no = parseInt(p[1], 10);
@@ -566,6 +826,8 @@
       app.innerHTML = '<p class="ipucu">Fransızca fiiller mastar ekine göre 3 gruba ayrılır: <b>1. grup</b> -er ile biter, düzenlidir. <b>2. grup</b> -ir ile biter, çoğulda -iss- alır. <b>3. grup</b> düzensizdir, ezberlenir.</p>' + grupListesi(FIILLER, 'ogeler', 'fiiller', 'f');
     } else if (p[0] === 'sayilar') {
       sayilar(no);
+    } else if (p[0] === 'kamera') {
+      kameraEkrani();
     } else if (p[0] === 'alistirma' && p[1] === 'oyun' && oyun) {
       soruGoster();
     } else if (p[0] === 'alistirma') {
@@ -608,6 +870,20 @@
       listedeDinle(aktifOgeler[i].fr, aktifOnek + i, btn.closest('.oge'));
     } else if (c.contains('basla')) {
       alistirmaBaslat();
+    } else if (c.contains('cek')) {
+      const kare = kareAl();
+      if (!kare) { bildir('Kamera hazır değil. “🖼️ Fotoğraftan” ile deneyebilirsin.'); return; }
+      sesKilidiAc();
+      goruntuOku(kare);
+    } else if (c.contains('kam-fr')) {
+      const fr = app.querySelector('.okunan').value.trim();
+      if (fr) oku(fr, btn);
+    } else if (c.contains('kam-tr')) {
+      if (kamSonuc.tr) konus(kamSonuc.tr, 'tr', btn);
+      if (TTS && sesYuklendi && !sesTr) bildir('Bu cihazda Türkçe ses yüklü değil.');
+    } else if (c.contains('kam-cevir')) {
+      const fr = app.querySelector('.okunan').value.trim();
+      if (fr) { sesKilidiAc(); cevirVeSoyle(fr, kamTur); }
     } else if (!oyun) {
       return;
     } else if (c.contains('tr-dinle')) {
