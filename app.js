@@ -549,10 +549,15 @@
       <div class="kamera">
         <div class="vizor">
           <video playsinline muted autoplay></video>
-          <div class="cerceve"></div>
+          <div class="cerceve"><span class="kose" data-k="lt"></span><span class="kose" data-k="rt"></span><span class="kose" data-k="lb"></span><span class="kose" data-k="rb"></span></div>
           <div class="vizor-mesaj">Kamera açılıyor…</div>
         </div>
-        <p class="ipucu">Fransızca yazıyı <b>çerçevenin içine</b> al, sabit tut ve <b>📸 Oku</b>'ya dokun. Önce Fransızca okunuşunu, sonra Türkçesini söylerim.</p>
+        <div class="vizor-alt">
+          <div class="vizor-tutamak">⇕ Kamerayı büyüt / küçült</div>
+          <button class="kam-sifirla">↺ Sıfırla</button>
+        </div>
+        <p class="ipucu">Fransızca yazıyı <b>çerçevenin içine</b> al, sabit tut ve <b>📸 Oku</b>'ya dokun. Önce Fransızca okunuşunu, sonra Türkçesini söylerim.<br>
+          <small>Kamera alanını alttaki çubuğu sürükleyerek, çerçeveyi <b>köşelerinden</b> sürükleyerek boyutlandır; ortasından tutup taşıyabilirsin.</small></p>
         <div class="kamera-butonlar">
           <button class="cek">📸 Oku</button>
           <label class="galeri">🖼️ Fotoğraftan<input type="file" accept="image/*" hidden></label>
@@ -570,7 +575,63 @@
           </div>
         </div>
       </div>`;
+    boyutlandirmaKur();
     kameraAc();
+  }
+
+  // Kamera alanı yüksekliği (px) ve çerçeve konumu/boyutu (% olarak); telefonda saklanır
+  const KAM_AYAR = 'fkh-kamera';
+  const MIN_CERCEVE = 10;
+  const sinirla = (v, a, b) => Math.min(b, Math.max(a, v));
+  const varsayilanAyar = () => ({ y: Math.round(window.innerHeight * 0.5), l: 6, t: 34, w: 88, h: 32 });
+  let kamA = null;
+
+  function vizorUygula() {
+    const v = app.querySelector('.vizor'), c = app.querySelector('.cerceve');
+    if (!v) return;
+    v.style.height = kamA.y + 'px';
+    Object.assign(c.style, { left: kamA.l + '%', top: kamA.t + '%', width: kamA.w + '%', height: kamA.h + '%' });
+  }
+
+  function boyutlandirmaKur() {
+    kamA = Object.assign(varsayilanAyar(), oku_(KAM_AYAR) || {});
+    kamA.y = sinirla(kamA.y, 160, window.innerHeight * 0.85);
+    vizorUygula();
+    const v = app.querySelector('.vizor');
+    let s = null;
+    const bas = (e, tur) => {
+      e.preventDefault();
+      s = { tur, x: e.clientX, y: e.clientY, o: Object.assign({}, kamA), r: v.getBoundingClientRect() };
+      e.currentTarget.setPointerCapture(e.pointerId);
+    };
+    const hareket = e => {
+      if (!s) return;
+      const o = s.o, dx = (e.clientX - s.x) / s.r.width * 100, dy = (e.clientY - s.y) / s.r.height * 100;
+      if (s.tur === 'yukseklik') {
+        kamA.y = Math.round(sinirla(o.y + e.clientY - s.y, 160, window.innerHeight * 0.85));
+      } else if (s.tur === 'tasi') {
+        kamA.l = sinirla(o.l + dx, 0, 100 - o.w);
+        kamA.t = sinirla(o.t + dy, 0, 100 - o.h);
+      } else {
+        const k = s.tur;
+        let { l, t, w, h } = o;
+        if (k[0] === 'l') { l = sinirla(o.l + dx, 0, o.l + o.w - MIN_CERCEVE); w = o.w + o.l - l; }
+        else { w = sinirla(o.w + dx, MIN_CERCEVE, 100 - o.l); }
+        if (k[1] === 't') { t = sinirla(o.t + dy, 0, o.t + o.h - MIN_CERCEVE); h = o.h + o.t - t; }
+        else { h = sinirla(o.h + dy, MIN_CERCEVE, 100 - o.t); }
+        Object.assign(kamA, { l, t, w, h });
+      }
+      vizorUygula();
+    };
+    const bit = () => { if (s) { s = null; yaz_(KAM_AYAR, kamA); } };
+    const cerceve = app.querySelector('.cerceve'), tutamak = app.querySelector('.vizor-tutamak');
+    cerceve.addEventListener('pointerdown', e => bas(e, e.target.dataset.k || 'tasi'));
+    tutamak.addEventListener('pointerdown', e => bas(e, 'yukseklik'));
+    [cerceve, tutamak].forEach(el => {
+      el.addEventListener('pointermove', hareket);
+      el.addEventListener('pointerup', bit);
+      el.addEventListener('pointercancel', bit);
+    });
   }
 
   async function kameraAc() {
@@ -870,6 +931,10 @@
       listedeDinle(aktifOgeler[i].fr, aktifOnek + i, btn.closest('.oge'));
     } else if (c.contains('basla')) {
       alistirmaBaslat();
+    } else if (c.contains('kam-sifirla')) {
+      try { localStorage.removeItem(KAM_AYAR); } catch (err) { /* yoksay */ }
+      kamA = varsayilanAyar();
+      vizorUygula();
     } else if (c.contains('cek')) {
       const kare = kareAl();
       if (!kare) { bildir('Kamera hazır değil. “🖼️ Fotoğraftan” ile deneyebilirsin.'); return; }
