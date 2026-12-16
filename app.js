@@ -883,7 +883,8 @@
     if (dokunusGerek) { t = '👆 Dinlemem için ekrana bir kez dokun'; c = 'uyari'; }
     else if (duraklat) { t = '⏸ Senin Fransızcanı dinliyorum'; }
     else if (sonDuyulan) { t = '🎙️ “' + sonDuyulan + '”'; }
-    else if (siraAktif) { t = '🔊 Okuyorum · durdurmak için “dur” de'; c = 'okuyor'; }
+    else if (siraAktif && komutRec) { t = '🔊 Okuyorum · durdurmak için “dur” de'; c = 'okuyor'; }
+    else if (komutRec && !mikAcik) { t = '🎙️ Mikrofon açılıyor…'; }
     else if (komutRec) { t = '🎙️ Dinliyorum · komut söyle'; c = 'dinliyor'; }
     else { t = '🎙️ …'; }
     el.textContent = t;
@@ -1148,6 +1149,10 @@
     ? duyulanlar.map(d => `<li class="${d.ok ? 'iyi' : 'kotu'}">${d.ok ? '✓' : '✗'} “${esc(d.m)}”</li>`).join('')
     : '<li>Henüz bir şey duymadım.</li>';
 
+  // iPhone/iPad: mikrofon yalnızca dokunuşla gerçekten açılır; açılmazsa kullanıcıdan bir dokunuş iste
+  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let mikAcik = false;   // mikrofondan ses gerçekten geliyor mu
+
   function komutDinle() {
     if (!SR || !dinlemeAcik || duraklat || komutRec || document.hidden) return;
     const rec = new SR();
@@ -1155,39 +1160,46 @@
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 3;
-    let hata = '', bekle = null, bitti = false;
-    // Komut işlenince oturumu kapat; onend yenisini açar (birikmiş eski sözler karışmasın)
-    const yenile = () => { bitti = true; clearTimeout(bekle); try { rec.abort(); } catch (err) { /* yoksay */ } };
+    let hata = '', bekle = null, islenen = 0;   // islenen: bu oturumda işlenmiş kelime sayısı
+    mikAcik = false;
+    const sesGeldi = () => { if (!mikAcik) { mikAcik = true; komutButonGuncelle(); } };
+    rec.onaudiostart = rec.onsoundstart = rec.onspeechstart = sesGeldi;
+    // Mikrofon 3 sn içinde açılmazsa (iPhone dokunuşsuz başlatmayı sessizce yok sayar) dokunuş iste
+    const bekci = setTimeout(() => {
+      if (komutRec === rec && !mikAcik) { komutRec = null; dokunusGerek = true; try { rec.abort(); } catch (e) { /* yoksay */ } komutButonGuncelle(); }
+    }, 3000);
     rec.onresult = e => {
-      if (bitti) return;
-      const metin = Array.from(e.results, r => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim();
-      const son = e.results[e.results.length - 1];
-      const secenekler = e.results.length === 1 ? Array.from(son, a => a.transcript) : [metin];
+      sesGeldi();
+      // iPhone sürekli modda sözleri tek bir sonuçta biriktirir: yalnızca yeni kelimelere bak
+      const metin = Array.from(e.results, r => r[0].transcript).join(' ');
       const k = kelimeler(metin);
-      if (durMu(k)) {           // "dur" cümle bitmeden yakalansın
+      if (k.length < islenen) islenen = k.length;
+      const yeni = k.slice(islenen);
+      if (!yeni.length) return;
+      const son = e.results[e.results.length - 1];
+      const secenekler = [yeni.join(' ')];
+      if (islenen === 0 && e.results.length === 1) Array.from(son).slice(1).forEach(a => secenekler.push(a.transcript));
+      clearTimeout(bekle);
+      if (durMu(yeni)) {          // "dur" cümle bitmeden yakalansın
         if (siraAktif) siraDurdur();
-        kaydet(metin, true); duyulanGoster(metin);
-        yenile();
+        kaydet(yeni.join(' '), true); duyulanGoster(yeni.join(' '));
+        islenen = k.length;
         return;
       }
-      if (!siraAktif) duyulanGoster(metin);
-      clearTimeout(bekle);
+      if (!siraAktif) duyulanGoster(yeni.join(' '));
       const dene = sonMu => {
-        if (bitti) return;
-        if (komutIsle(secenekler, sonMu) || sonMu) yenile();
+        if (komutIsle(secenekler, sonMu) || sonMu) islenen = k.length;
       };
       if (son.isFinal) dene(true);
-      else {
-        bekle = setTimeout(() => dene(false), 1100);   // kısa sessizlik: anlaşıldıysa çalıştır
-        if (k.length > 16) bekle = setTimeout(() => dene(true), 1100);  // gürültü birikti
-      }
+      else bekle = setTimeout(() => dene(yeni.length > 16), 1100);   // kısa sessizlik: anlaşıldıysa çalıştır
     };
     rec.onerror = e => { hata = e.error; };
     rec.onend = () => {
+      clearTimeout(bekci); clearTimeout(bekle);
       if (komutRec !== rec) return;
       komutRec = null;
       if (hata && hata !== 'aborted' && hata !== 'no-speech') kaydet('⚠ hata: ' + hata, false);
-      if (hata === 'not-allowed' || hata === 'service-not-allowed') {
+      if (hata === 'not-allowed' || hata === 'service-not-allowed' || !mikAcik) {
         dokunusGerek = true;
         if (hata === 'service-not-allowed') bildir(HATA_MESAJ[hata]);
       } else {
@@ -1196,7 +1208,7 @@
       komutButonGuncelle();
     };
     komutRec = rec;
-    try { rec.start(); dokunusGerek = false; } catch (err) { komutRec = null; dokunusGerek = true; }
+    try { rec.start(); dokunusGerek = false; } catch (err) { komutRec = null; dokunusGerek = true; clearTimeout(bekci); }
     komutButonGuncelle();
   }
 
@@ -1213,16 +1225,26 @@
 
   // iPhone sesli okumayı ve (gerekirse) mikrofonu ilk dokunuşta açar
   let ilkDokunus = true;
-  document.addEventListener('pointerdown', () => {
+  let sonBaslatma = 0;
+  const dokunus = () => {
     if (ilkDokunus) { ilkDokunus = false; sesKilidiAc(); }
-    if (dokunusGerek) { dokunusGerek = false; komutDinle(); }
-  }, true);
+    if (Date.now() - sonBaslatma < 1500) return;   // touchend + click aynı dokunuş
+    sonBaslatma = Date.now();
+    // Dokunuş anında başlat: iPhone mikrofonu ancak böyle açar
+    if (dokunusGerek || (komutRec && !mikAcik)) {
+      dokunusGerek = false;
+      if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } }
+      komutDinle();
+    } else if (!komutRec) komutDinle();
+  };
+  document.addEventListener('touchend', dokunus, true);
+  document.addEventListener('click', dokunus, true);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } } }
     else komutDinle();
     komutButonGuncelle();
   });
-  setTimeout(komutDinle, 500);
+  if (IOS) { dokunusGerek = true; komutButonGuncelle(); } else setTimeout(komutDinle, 500);
 
   function komutlarEkrani() {
     ust('Sesli Komutlar', '');
