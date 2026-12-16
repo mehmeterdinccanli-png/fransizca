@@ -168,6 +168,8 @@
       return;
     }
     if (aktifDinleme) { aktifDinleme.abort(); aktifDinleme = null; }
+    komutKapat();
+    siraDurdur();
     if (TTS) speechSynthesis.cancel();
     const rec = new SR();
     rec.lang = 'fr-FR';
@@ -274,6 +276,10 @@
         <a class="ana-kart camgobegi" href="#/kamera">
           <span class="ana-ikon">📷</span>
           <span class="ana-yazi"><b>GÖRÜNTÜLEME AÇMA</b><span>Kamerayı Fransızca yazıya tut, okunuşunu ve Türkçesini dinle</span></span>
+        </a>
+        <a class="ana-kart beyaz" href="#/komutlar">
+          <span class="ana-ikon">🎙️</span>
+          <span class="ana-yazi"><b>SESLİ KOMUT</b><span>“Sayılara geç”, “60'tan 100'e kadar say”, “dur”…</span></span>
         </a>
         <a class="ana-kart lacivert" href="#/alistirma">
           <span class="ana-ikon">🎯</span>
@@ -824,9 +830,359 @@
     }
   });
 
+  // ---------- Sıralı okuma (sesli komutlar için) ----------
+  // liste: [{ metin, dil, el | once() -> el, sonra(), ara }]
+  let siraTur = 0, siraAktif = false;
+  function siraOku(liste) {
+    const tur = ++siraTur;
+    siraAktif = true;
+    komutButonGuncelle();
+    let i = 0;
+    const adim = () => {
+      if (tur !== siraTur) return;
+      if (i >= liste.length) { siraAktif = false; komutButonGuncelle(); return; }
+      const o = liste[i++];
+      const el = o.once ? o.once() : o.el;
+      if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const u = konus(o.metin, o.dil || 'fr', el);
+      if (o.sonra) o.sonra();
+      if (!u) { setTimeout(adim, 50); return; }
+      let gecti = false;
+      u.onend = u.onerror = () => {
+        if (gecti) return;
+        gecti = true;
+        if (el) el.classList.remove('caliyor');
+        setTimeout(adim, o.ara || 350);
+      };
+    };
+    adim();
+  }
+  function siraDurdur() {
+    siraTur++;
+    if (!siraAktif) return;
+    siraAktif = false;
+    if (TTS) speechSynthesis.cancel();
+    if (calanEl) calanEl.classList.remove('caliyor');
+    komutButonGuncelle();
+  }
+
+  // ---------- Sesli komut (Türkçe) ----------
+  const komutBtn = document.getElementById('komut');
+  const SUREKLI = 'fkh-komut-surekli';
+  let surekliAyar = oku_(SUREKLI) === true;  // eller serbest mod seçili mi
+  let surekliAcik = false;                    // eller serbest mod şu an dinliyor mu
+  let komutRec = null;
+
+  function komutButonGuncelle() {
+    if (!komutBtn) return;
+    komutBtn.classList.toggle('dinliyor', !!komutRec && !surekliAcik);
+    komutBtn.classList.toggle('surekli', surekliAcik);
+    komutBtn.classList.toggle('okuyor', siraAktif);
+    komutBtn.textContent = siraAktif ? '⏹' : '🎙️';
+  }
+
+  const kelimeler = s => s.toLocaleLowerCase('tr-TR')
+    .replace(/[’`´]/g, "'").replace(/'[a-zçğıöşüâîû]+/g, '')       // 60'tan -> 60, oturmak'ı -> oturmak
+    .split(/[^a-zçğıöşüâîûéèêàôœ0-9]+/).filter(Boolean);
+
+  const DUR = ['dur', 'durdur', 'sus', 'yeter', 'dursun', 'kes', 'stop', 'bekle'];
+  const durMu = k => k.some(w => DUR.includes(w));
+  const sayMi = k => k.some(w => w === 'say' || w === 'saysana' || w === 'sayın' || w.startsWith('sayar') || w === 'sayabilir');
+  const okuMu = k => sayMi(k) || k.some(w => /^(oku|söyle|dinlet|seslendir|tekrarla)/.test(w));
+  const turkceMi = k => k.some(w => w.startsWith('türkçe'));
+
+  // Türkçe sayıları çöz: "60 100", "altmıştan yüze", "yüz yirmi beşe" -> [60, 100] ...
+  const TR_SAYI = [['sıfır', 0], ['altmış', 60], ['yetmiş', 70], ['seksen', 80], ['doksan', 90], ['dokuz', 9], ['sekiz', 8],
+    ['yirmi', 20], ['otuz', 30], ['kırk', 40], ['elli', 50], ['bir', 1], ['iki', 2], ['üç', 3], ['dört', 4], ['beş', 5],
+    ['altı', 6], ['yedi', 7], ['yüz', 100], ['bin', 1000], ['on', 10]];
+  function sayilariBul(k) {
+    const sonuc = [];
+    let deger = null;
+    const bitir = () => { if (deger !== null) sonuc.push(deger); deger = null; };
+    for (const w of k) {
+      const d = /^(\d+)/.exec(w);
+      if (d) { bitir(); sonuc.push(+d[1]); continue; }
+      const es = TR_SAYI.find(([s]) => w === s || (w.startsWith(s) && w.length - s.length <= 4));
+      if (!es) { bitir(); continue; }
+      const v = es[1];
+      if (v === 100) deger = (deger || 1) * 100;
+      else if (v === 1000) deger = (deger || 1) * 1000;
+      else deger = (deger || 0) + v;
+      if (w !== es[0]) bitir();   // ek aldıysa (altmış-tan) sayı burada biter
+    }
+    bitir();
+    return sonuc;
+  }
+
+  // Komut cümlesindeki dolgu kelimeleri
+  const DOLGU = /^(fiil.*|çekim.*|tüm|bütün|hepsi.*|tamam|ile|söyle(r|sene|yin|yebilir.*)?|oku(r|sana|yun)?|çek(er|sene)?|de|da|bana|onu|lütfen|şimdiki|zaman|şimdi|oradan|sonra|dinlet.*|seslendir.*|say|aç|geç|git|göster|başlı.*|bölüm.*|set.*|gru[pb].*|türkçe.*|kadar|mısın|misin|musun|bir|ve|tekrarla.*)$/;
+
+  function fiilBul(k) {
+    const icerik = k.filter(w => !DOLGU.test(w));
+    if (!icerik.length) return null;
+    const ifade = icerik.join(' ');
+    let en = null;
+    FIILLER.forEach(g => g.ogeler.forEach((o, i) => {
+      const anlamlar = o.tr.replace(/\([^)]*\)/g, '').split(',').map(s => s.trim().toLocaleLowerCase('tr-TR')).filter(Boolean);
+      const fr = o.fr.toLowerCase();
+      let p = 0;
+      if (ifade === fr || icerik.includes(fr)) p = 5;
+      anlamlar.forEach((a, j) => {
+        if (ifade === a) p = Math.max(p, j === 0 ? 4 : 3);
+        else if ((' ' + ifade + ' ').includes(' ' + a + ' ')) p = Math.max(p, 2);
+        else {
+          const kok = a.replace(/m[ae]k$/, '');
+          if (!a.includes(' ') && kok.length >= 3 && icerik.some(w => w.startsWith(kok))) p = Math.max(p, 1);
+        }
+      });
+      if (p && (!en || p > en.p)) en = { p, g, o, i };
+    }));
+    return en;
+  }
+
+  function tumGruplar() {
+    const l = [];
+    SETLER.forEach(g => l.push({ yol: 'kelime', g, ogeler: g.kelimeler }));
+    GRUPLAR.forEach(g => l.push({ yol: 'cumleler', g, ogeler: g.cumleler }));
+    SORULAR.forEach(g => l.push({ yol: 'sorular', g, ogeler: g.ogeler }));
+    FIILLER.forEach(g => l.push({ yol: 'fiiller', g, ogeler: g.ogeler }));
+    TANITIM.forEach(g => l.push({ yol: 'tanitim', g, ogeler: g.ogeler }));
+    return l;
+  }
+
+  // "ayları say" -> Aylar seti; başlığın bütün kelimeleri komutta geçmeli
+  function grupBul(k) {
+    const icerik = k.filter(w => !/^\d+$/.test(w));
+    const bolum = location.hash.replace(/^#\/?/, '').split('/')[0];
+    let en = null;
+    tumGruplar().forEach(x => {
+      const bk = kelimeler(x.g.baslik).filter(w => w.length >= 3 && !/^\d+$/.test(w) && w !== 'ile');
+      if (!bk.length) return;
+      const tutan = bk.filter(b => icerik.some(w => w === b || w.startsWith(b) ||
+        (b.startsWith(w) && w.length >= 4 && w.length >= b.length - 2))).length;
+      if (tutan < bk.length) return;
+      const p = bk.length * 2 + (x.yol === bolum ? 1 : 0);
+      if (!en || p > en.p) en = Object.assign({ p }, x);
+    });
+    return en;
+  }
+
+  const BOLUMLER = [
+    [w => w === 'anasayfa' || w === 'menü' || w === 'başa', '#/'],
+    [w => w.startsWith('soru'), '#/sorular'],
+    [w => w.startsWith('fiil') || w.startsWith('çekim'), '#/fiiller'],
+    [w => w.startsWith('kelime'), '#/kelime'],
+    [w => w.startsWith('sayı'), '#/sayilar/1'],
+    [w => w.startsWith('cümle'), '#/cumleler'],
+    [w => w.startsWith('tanıt') || w === 'kendimi', '#/tanitim'],
+    [w => w.startsWith('kamera') || w.startsWith('görüntü'), '#/kamera'],
+    [w => w.startsWith('alıştırma'), '#/alistirma'],
+    [w => w.startsWith('komut') || w.startsWith('yardım'), '#/komutlar']
+  ];
+
+  function git(hash) {
+    if (location.hash !== hash) history.pushState(null, '', hash);
+    goster();
+  }
+
+  function fiilCekimOku(b, turkce) {
+    const { g, o, i } = b;
+    git('#/fiiller/' + g.id);
+    const li = app.querySelector(`.oge[data-i="${i}"]`);
+    if (!li) return;
+    const kutu = li.querySelector('.cekim'), ac = li.querySelector('.cekim-ac');
+    if (kutu) { kutu.hidden = false; if (ac) ac.textContent = 'Çekim ▴'; }
+    const liste = [{ metin: o.fr, el: li.querySelector('.dinle'), ara: 700 }];
+    if (turkce) liste.push({ metin: o.tr, dil: 'tr', el: li.querySelector('.dinle'), ara: 600 });
+    cekimSatirlari(o.cekim || []).forEach(([, s], j) => liste.push({ metin: s, el: li.querySelector(`.cekim-dinle[data-j="${j}"]`) }));
+    siraOku(liste);
+  }
+
+  function sayiSay(a, b) {
+    a = sinirla(a, 0, 1000); b = sinirla(b, 0, 1000);
+    const adim = a <= b ? 1 : -1, liste = [];
+    for (let n = a; n !== b + adim; n += adim) {
+      liste.push({
+        metin: frNum(n), ara: 250,
+        once() {
+          const blok = Math.min(10, Math.max(1, Math.ceil(n / 100)));
+          if (location.hash !== '#/sayilar/' + blok) { history.replaceState(null, '', '#/sayilar/' + blok); sayilar(blok); }
+          return app.querySelector(`.sayi[data-n="${n}"]`);
+        },
+        sonra() {
+          if (n < 1) return;
+          dinlemeKaydet('s' + n);
+          const el = app.querySelector(`.sayi[data-n="${n}"]`);
+          if (el) el.classList.add('dinlendi');
+        }
+      });
+    }
+    if (!location.hash.startsWith('#/sayilar')) history.pushState(null, '', '#/sayilar/' + Math.max(1, Math.ceil(a / 100)));
+    goster();
+    siraOku(liste);
+  }
+
+  // Açık sayfadaki her şeyi sırayla oku
+  function sayfaOku(turkce) {
+    const sayiEl = app.querySelectorAll('.sayi');
+    if (sayiEl.length) {
+      const ns = Array.from(sayiEl, el => +el.dataset.n);
+      sayiSay(ns[0], ns[ns.length - 1]);
+      return true;
+    }
+    const dugmeler = app.querySelectorAll('.ogeler .dinle, .paragraf');
+    if (!dugmeler.length || !aktifOgeler.length) return false;
+    const liste = [];
+    dugmeler.forEach(el => {
+      const o = aktifOgeler[el.dataset.i];
+      if (!o) return;
+      liste.push({ metin: o.fr, el });
+      if (turkce && o.tr) liste.push({ metin: o.tr, dil: 'tr', el, ara: 600 });
+    });
+    siraOku(liste);
+    return true;
+  }
+
+  // Bir komut cümlesini çöz; anlaşılırsa yapılacak işi döndür
+  function komutCoz(metin) {
+    const k = kelimeler(metin);
+    if (!k.length) return null;
+    const tr = turkceMi(k);
+
+    if (durMu(k)) return () => { siraDurdur(); bildir('⏹ Durdum.'); };
+    if (k.includes('geri') && !sayMi(k)) return () => history.back();
+
+    // "oturmak fiilini tüm çekimleri ile söyle"
+    const fiilKelimesi = k.some(w => w.startsWith('fiil') || w.startsWith('çekim'));
+    const f = (fiilKelimesi || okuMu(k)) ? fiilBul(k) : null;
+    if (f && (fiilKelimesi ? f.p >= 1 : f.p >= 3)) return () => fiilCekimOku(f, tr);
+
+    // "60'tan 100'e kadar say"
+    if (sayMi(k)) {
+      const s = sayilariBul(k);
+      if (s.length >= 2) return () => sayiSay(s[0], s[1]);
+      if (s.length === 1) return () => sayiSay(1, s[0]);
+    }
+
+    // "ayları say", "renkleri oku"
+    const g = grupBul(k);
+    if (g && okuMu(k)) return () => { git('#/' + g.yol + '/' + g.g.id); sayfaOku(tr); };
+
+    // "fiiller ve çekimler başlığını aç", "kelimelere geç"
+    for (const [test, hash] of BOLUMLER) if (k.some(test) || (hash === '#/' && k.join(' ').includes('ana sayfa'))) return () => git(hash);
+
+    // "aylar setini aç", "set 5", "3. grup"
+    if (g) return () => git('#/' + g.yol + '/' + g.g.id);
+    const no = sayilariBul(k)[0];
+    if (no && k.some(w => w.startsWith('set'))) return () => git('#/kelime/' + no);
+    if (no && k.some(w => /^gru[pb]/.test(w))) {
+      const bolum = location.hash.replace(/^#\/?/, '').split('/')[0] || 'fiiller';
+      return () => git('#/' + (['cumleler', 'sorular', 'tanitim', 'kelime'].includes(bolum) ? bolum : 'fiiller') + '/' + no);
+    }
+
+    // "hepsini oku", "say", "başla"
+    if (okuMu(k) || k.some(w => w.startsWith('başla') || w.startsWith('hepsi') || w.startsWith('tümü') || w === 'devam')) {
+      return () => { if (!sayfaOku(tr)) bildir('Bu sayfada okunacak liste yok. Önce bir set aç.'); };
+    }
+    return null;
+  }
+
+  function komutIsle(secenekler) {
+    for (const s of secenekler) {
+      const is = komutCoz(s);
+      if (is) { bildir('🎙️ “' + s.trim() + '”'); is(); return; }
+    }
+    // Eller serbest modda okunan Fransızca sesi duyulup yanlış anlaşılabilir: sessiz geç
+    if (!(surekliAcik && siraAktif)) bildir('Anlamadım: “' + (secenekler[0] || '').trim() + '”. “Komutlar” de, listeyi göstereyim.');
+  }
+
+  function komutDinle() {
+    if (!SR) { bildir('Bu tarayıcıda konuşma tanıma yok. iPhone\'da Safari, bilgisayarda Chrome kullan.'); return; }
+    if (aktifDinleme) { aktifDinleme.abort(); aktifDinleme = null; }
+    if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } }
+    const rec = new SR();
+    rec.lang = 'tr-TR';
+    rec.continuous = surekliAcik;
+    rec.interimResults = surekliAcik;
+    rec.maxAlternatives = 3;
+    let duyuldu = false;
+    rec.onresult = e => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (!r.isFinal) {
+          if (siraAktif && durMu(kelimeler(r[0].transcript))) siraDurdur();
+          continue;
+        }
+        duyuldu = true;
+        komutIsle(Array.from(r, a => a.transcript));
+      }
+    };
+    rec.onerror = e => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { surekliAcik = false; bildir(HATA_MESAJ[e.error]); }
+      else if (e.error === 'network') { surekliAcik = false; bildir(HATA_MESAJ.network); }
+      else if (!surekliAcik && e.error !== 'aborted' && e.error !== 'no-speech') bildir('Bir sorun oldu (' + e.error + '), tekrar dene.');
+    };
+    rec.onend = () => {
+      if (komutRec !== rec) return;
+      komutRec = null;
+      if (surekliAcik) { setTimeout(() => { if (surekliAcik && !komutRec) komutDinle(); }, 250); }
+      else if (!duyuldu) bildir('Ses duyulmadı. 🎙️ düğmesine dokunup komutu söyle.');
+      komutButonGuncelle();
+    };
+    komutRec = rec;
+    try { rec.start(); } catch (err) { komutRec = null; bildir('Mikrofon başlatılamadı, tekrar dene.'); }
+    komutButonGuncelle();
+  }
+
+  function komutKapat() {
+    surekliAcik = false;
+    if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } }
+    komutButonGuncelle();
+  }
+
+  if (komutBtn) {
+    if (!SR) komutBtn.hidden = true;
+    komutBtn.addEventListener('click', () => {
+      sesKilidiAc();   // iPhone: komuttan sonra sesli okuma yapabilmek için kilidi dokunuşta aç
+      if (surekliAyar) {
+        if (surekliAcik) { siraDurdur(); komutKapat(); bildir('Eller serbest mod kapandı.'); return; }
+        surekliAcik = true;
+        bildir('Eller serbest: dinliyorum. Komut söyle; okurken “dur” diyebilirsin.');
+        komutDinle();
+        return;
+      }
+      if (siraAktif) { siraDurdur(); return; }
+      if (komutRec) { komutKapat(); return; }
+      komutDinle();
+    });
+  }
+
+  function komutlarEkrani() {
+    ust('Sesli Komutlar', '');
+    const ornek = (b, l) => `<h3>${b}</h3><ul class="komut-liste">${l.map(s => `<li>“${s}”</li>`).join('')}</ul>`;
+    app.innerHTML = `
+      <p class="ipucu">Sağ alttaki <b>🎙️</b> düğmesine dokun ve komutu <b>Türkçe</b> söyle. Okuma sürerken düğmeye dokunursan durur (düğme ⏹ olur).</p>
+      <label class="komut-ayar"><input type="checkbox" class="surekli-sec"${surekliAyar ? ' checked' : ''}>
+        <span><b>Eller serbest mod</b><br><small>🎙️'ye bir kez dokun, ben sürekli dinlerim: okurken “dur” demen yeter. Tekrar dokununca kapanır. (iPhone'da mikrofon açıkken ses biraz kısık gelebilir.)</small></span></label>
+      ${ornek('Bölüm açma', ['Fiiller ve çekimler başlığını aç', 'Sayılara geç', 'Kelimelere geç', 'Cümlelere geç', 'Soru kelimelerini aç', 'Kendimi tanıtıyorum', 'Alıştırmaya geç', 'Ana sayfa', 'Geri'])}
+      ${ornek('Fiil çekimi', ['Oturmak fiilini tüm çekimleri ile söyle', 'Gitmek fiilini çek', 'Olmak fiilinin çekimini Türkçesiyle söyle'])}
+      ${ornek('Sayma', ["60'tan 100'e kadar say", "1'den 20'ye kadar say", "50'ye kadar say", "100'den 90'a geri say"])}
+      ${ornek('Set / grup okuma', ['Ayları say', 'Renkleri oku', 'Meyveleri Türkçesiyle oku', 'Aylar setini aç', "Set 5'i aç", '3. grubu aç', 'Hepsini oku'])}
+      ${ornek('Durdurma', ['Dur', 'Durdur', 'Sus', 'Yeter'])}`;
+  }
+
+  app.addEventListener('change', e => {
+    if (e.target.matches('.surekli-sec')) {
+      surekliAyar = e.target.checked;
+      yaz_(SUREKLI, surekliAyar);
+      if (!surekliAyar && surekliAcik) komutKapat();
+    }
+  });
+
   // ---------- Yönlendirme ----------
   function goster() {
     if (aktifDinleme) { aktifDinleme.abort(); aktifDinleme = null; }
+    siraDurdur();
     if (TTS) speechSynthesis.cancel();
     kameraKapat();
     app.classList.remove('tr-gizli');
@@ -889,6 +1245,8 @@
       sayilar(no);
     } else if (p[0] === 'kamera') {
       kameraEkrani();
+    } else if (p[0] === 'komutlar') {
+      komutlarEkrani();
     } else if (p[0] === 'alistirma' && p[1] === 'oyun' && oyun) {
       soruGoster();
     } else if (p[0] === 'alistirma') {
@@ -909,6 +1267,7 @@
   app.addEventListener('click', e => {
     const btn = e.target.closest('button');
     if (!btn) return;
+    siraDurdur();
     const c = btn.classList;
     if (c.contains('sayi')) {
       const n = parseInt(btn.dataset.n, 10);
