@@ -168,7 +168,7 @@
       return;
     }
     if (aktifDinleme) { aktifDinleme.abort(); aktifDinleme = null; }
-    komutKapat();
+    komutDuraklat();
     siraDurdur();
     if (TTS) speechSynthesis.cancel();
     const rec = new SR();
@@ -191,10 +191,11 @@
       if (!cevapGeldi) hata(HATA_MESAJ['no-speech']);
       if (aktifDinleme === rec) aktifDinleme = null;
       bitti();
+      if (!aktifDinleme) komutDevam();
     };
     aktifDinleme = rec;
     basla();
-    try { rec.start(); } catch (err) { aktifDinleme = null; bitti(); bildir('Mikrofon başlatılamadı, tekrar dene.'); }
+    try { rec.start(); } catch (err) { aktifDinleme = null; bitti(); komutDevam(); bildir('Mikrofon başlatılamadı, tekrar dene.'); }
   }
 
   const guvenYazi = g => (g > 0 ? ' (güven %' + Math.round(g * 100) + ')' : '');
@@ -279,7 +280,7 @@
         </a>
         <a class="ana-kart beyaz" href="#/komutlar">
           <span class="ana-ikon">🎙️</span>
-          <span class="ana-yazi"><b>SESLİ KOMUT</b><span>“Sayılara geç”, “60'tan 100'e kadar say”, “dur”…</span></span>
+          <span class="ana-yazi"><b>SESLİ KOMUT</b><span>Düğmesiz, sürekli dinler: “Sayılara geç”, “dur”… Komut listesi</span></span>
         </a>
         <a class="ana-kart lacivert" href="#/alistirma">
           <span class="ana-ikon">🎯</span>
@@ -866,19 +867,33 @@
     komutButonGuncelle();
   }
 
-  // ---------- Sesli komut (Türkçe) ----------
-  const komutBtn = document.getElementById('komut');
-  const SUREKLI = 'fkh-komut-surekli';
-  let surekliAyar = oku_(SUREKLI) === true;  // eller serbest mod seçili mi
-  let surekliAcik = false;                    // eller serbest mod şu an dinliyor mu
+  // ---------- Sesli komut (Türkçe, düğmesiz: uygulama açıkken sürekli dinler) ----------
+  const komutDurumEl = document.getElementById('komut');
+  let dinlemeAcik = !!SR;     // sürekli dinleme istenen durum
+  let duraklat = false;       // "Sen söyle" Fransızca dinlerken komut dinleme bekler
+  let dokunusGerek = false;   // tarayıcı izin vermedi: ilk dokunuşta yeniden başlat
   let komutRec = null;
+  let sonDuyulan = '', sonDuyulanZaman;
 
   function komutButonGuncelle() {
-    if (!komutBtn) return;
-    komutBtn.classList.toggle('dinliyor', !!komutRec && !surekliAcik);
-    komutBtn.classList.toggle('surekli', surekliAcik);
-    komutBtn.classList.toggle('okuyor', siraAktif);
-    komutBtn.textContent = siraAktif ? '⏹' : '🎙️';
+    const el = komutDurumEl;
+    if (!el) return;
+    el.hidden = !SR;
+    let t, c = '';
+    if (dokunusGerek) { t = '👆 Dinlemem için ekrana bir kez dokun'; c = 'uyari'; }
+    else if (duraklat) { t = '⏸ Senin Fransızcanı dinliyorum'; }
+    else if (sonDuyulan) { t = '🎙️ “' + sonDuyulan + '”'; }
+    else if (siraAktif) { t = '🔊 Okuyorum · durdurmak için “dur” de'; c = 'okuyor'; }
+    else if (komutRec) { t = '🎙️ Dinliyorum · komut söyle'; c = 'dinliyor'; }
+    else { t = '🎙️ …'; }
+    el.textContent = t;
+    el.className = 'komut-durum ' + c;
+  }
+  function duyulanGoster(m) {
+    sonDuyulan = m.trim().slice(0, 60);
+    clearTimeout(sonDuyulanZaman);
+    sonDuyulanZaman = setTimeout(() => { sonDuyulan = ''; komutButonGuncelle(); }, 2500);
+    komutButonGuncelle();
   }
 
   const kelimeler = s => s.toLocaleLowerCase('tr-TR')
@@ -1088,96 +1103,86 @@
   }
 
   function komutIsle(secenekler) {
+    duyulanGoster(secenekler[0] || '');
     for (const s of secenekler) {
       const is = komutCoz(s);
-      if (is) { bildir('🎙️ “' + s.trim() + '”'); is(); return; }
+      if (is) { is(); return; }
     }
-    // Eller serbest modda okunan Fransızca sesi duyulup yanlış anlaşılabilir: sessiz geç
-    if (!(surekliAcik && siraAktif)) bildir('Anlamadım: “' + (secenekler[0] || '').trim() + '”. “Komutlar” de, listeyi göstereyim.');
+    // Anlaşılmayan sesler (ortam sesi, okunan Fransızca) sessizce geçilir; duyulan metin durum çubuğunda görünür
   }
 
   function komutDinle() {
-    if (!SR) { bildir('Bu tarayıcıda konuşma tanıma yok. iPhone\'da Safari, bilgisayarda Chrome kullan.'); return; }
-    if (aktifDinleme) { aktifDinleme.abort(); aktifDinleme = null; }
-    if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } }
+    if (!SR || !dinlemeAcik || duraklat || komutRec || document.hidden) return;
     const rec = new SR();
     rec.lang = 'tr-TR';
-    rec.continuous = surekliAcik;
-    rec.interimResults = surekliAcik;
+    rec.continuous = true;
+    rec.interimResults = true;
     rec.maxAlternatives = 3;
-    let duyuldu = false;
+    let hata = '';
     rec.onresult = e => {
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
         if (!r.isFinal) {
+          // "dur" cümle bitmeden yakalansın
           if (siraAktif && durMu(kelimeler(r[0].transcript))) siraDurdur();
           continue;
         }
-        duyuldu = true;
         komutIsle(Array.from(r, a => a.transcript));
       }
     };
-    rec.onerror = e => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { surekliAcik = false; bildir(HATA_MESAJ[e.error]); }
-      else if (e.error === 'network') { surekliAcik = false; bildir(HATA_MESAJ.network); }
-      else if (!surekliAcik && e.error !== 'aborted' && e.error !== 'no-speech') bildir('Bir sorun oldu (' + e.error + '), tekrar dene.');
-    };
+    rec.onerror = e => { hata = e.error; };
     rec.onend = () => {
       if (komutRec !== rec) return;
       komutRec = null;
-      if (surekliAcik) { setTimeout(() => { if (surekliAcik && !komutRec) komutDinle(); }, 250); }
-      else if (!duyuldu) bildir('Ses duyulmadı. 🎙️ düğmesine dokunup komutu söyle.');
+      if (hata === 'not-allowed' || hata === 'service-not-allowed') {
+        dokunusGerek = true;
+        if (hata === 'service-not-allowed') bildir(HATA_MESAJ[hata]);
+      } else {
+        setTimeout(komutDinle, hata === 'network' ? 3000 : 250);
+      }
       komutButonGuncelle();
     };
     komutRec = rec;
-    try { rec.start(); } catch (err) { komutRec = null; bildir('Mikrofon başlatılamadı, tekrar dene.'); }
+    try { rec.start(); dokunusGerek = false; } catch (err) { komutRec = null; dokunusGerek = true; }
     komutButonGuncelle();
   }
 
-  function komutKapat() {
-    surekliAcik = false;
+  function komutDuraklat() {
+    duraklat = true;
     if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } }
     komutButonGuncelle();
   }
-
-  if (komutBtn) {
-    if (!SR) komutBtn.hidden = true;
-    komutBtn.addEventListener('click', () => {
-      sesKilidiAc();   // iPhone: komuttan sonra sesli okuma yapabilmek için kilidi dokunuşta aç
-      if (surekliAyar) {
-        if (surekliAcik) { siraDurdur(); komutKapat(); bildir('Eller serbest mod kapandı.'); return; }
-        surekliAcik = true;
-        bildir('Eller serbest: dinliyorum. Komut söyle; okurken “dur” diyebilirsin.');
-        komutDinle();
-        return;
-      }
-      if (siraAktif) { siraDurdur(); return; }
-      if (komutRec) { komutKapat(); return; }
-      komutDinle();
-    });
+  function komutDevam() {
+    duraklat = false;
+    setTimeout(komutDinle, 300);
+    komutButonGuncelle();
   }
+
+  // iPhone sesli okumayı ve (gerekirse) mikrofonu ilk dokunuşta açar
+  let ilkDokunus = true;
+  document.addEventListener('pointerdown', () => {
+    if (ilkDokunus) { ilkDokunus = false; sesKilidiAc(); }
+    if (dokunusGerek) { dokunusGerek = false; komutDinle(); }
+  }, true);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } } }
+    else komutDinle();
+    komutButonGuncelle();
+  });
+  setTimeout(komutDinle, 500);
 
   function komutlarEkrani() {
     ust('Sesli Komutlar', '');
     const ornek = (b, l) => `<h3>${b}</h3><ul class="komut-liste">${l.map(s => `<li>“${s}”</li>`).join('')}</ul>`;
     app.innerHTML = `
-      <p class="ipucu">Sağ alttaki <b>🎙️</b> düğmesine dokun ve komutu <b>Türkçe</b> söyle. Okuma sürerken düğmeye dokunursan durur (düğme ⏹ olur).</p>
-      <label class="komut-ayar"><input type="checkbox" class="surekli-sec"${surekliAyar ? ' checked' : ''}>
-        <span><b>Eller serbest mod</b><br><small>🎙️'ye bir kez dokun, ben sürekli dinlerim: okurken “dur” demen yeter. Tekrar dokununca kapanır. (iPhone'da mikrofon açıkken ses biraz kısık gelebilir.)</small></span></label>
-      ${ornek('Bölüm açma', ['Fiiller ve çekimler başlığını aç', 'Sayılara geç', 'Kelimelere geç', 'Cümlelere geç', 'Soru kelimelerini aç', 'Kendimi tanıtıyorum', 'Alıştırmaya geç', 'Ana sayfa', 'Geri'])}
+      <p class="ipucu">Düğmeye gerek yok: uygulama açıkken <b>sürekli dinlerim</b>. Komutu <b>Türkçe</b> söylemen yeter; okurken <b>“dur”</b> dersen dururum. Alttaki çubukta ne duyduğumu görürsün.<br>
+      <small>iPhone kuralı: uygulamayı açtıktan sonra ekrana <b>bir kez</b> dokunman gerekebilir (sesli okuma ve mikrofon izni için). İlk seferde mikrofon izni sorulur, “İzin ver” de.</small></p>
+      ${ornek('Bölüm açma', ['Fiiller ve çekimler başlığını aç', 'Sayılara geç', 'Kelimelere geç', 'Cümlelere geç', 'Soru kelimelerini aç', 'Kendimi tanıtıyorum', 'Alıştırmaya geç', 'Ana sayfa', 'Geri', 'Komutlar'])}
       ${ornek('Fiil çekimi', ['Oturmak fiilini tüm çekimleri ile söyle', 'Gitmek fiilini çek', 'Olmak fiilinin çekimini Türkçesiyle söyle'])}
       ${ornek('Sayma', ["60'tan 100'e kadar say", "1'den 20'ye kadar say", "50'ye kadar say", "100'den 90'a geri say"])}
       ${ornek('Set / grup okuma', ['Ayları say', 'Renkleri oku', 'Meyveleri Türkçesiyle oku', 'Aylar setini aç', "Set 5'i aç", '3. grubu aç', 'Hepsini oku'])}
       ${ornek('Durdurma', ['Dur', 'Durdur', 'Sus', 'Yeter'])}`;
   }
-
-  app.addEventListener('change', e => {
-    if (e.target.matches('.surekli-sec')) {
-      surekliAyar = e.target.checked;
-      yaz_(SUREKLI, surekliAyar);
-      if (!surekliAyar && surekliAcik) komutKapat();
-    }
-  });
 
   // ---------- Yönlendirme ----------
   function goster() {
