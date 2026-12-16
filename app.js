@@ -144,6 +144,11 @@
       calanEl = el;
       u.onend = u.onerror = () => el.classList.remove('caliyor');
     }
+    if (window.okumaBasladi) {
+      window.okumaBasladi();
+      u.addEventListener('end', window.okumaBitti);
+      u.addEventListener('error', window.okumaBitti);
+    }
     speechSynthesis.speak(u);
     return u;
   }
@@ -841,7 +846,7 @@
     let i = 0;
     const adim = () => {
       if (tur !== siraTur) return;
-      if (i >= liste.length) { siraAktif = false; komutButonGuncelle(); return; }
+      if (i >= liste.length) { siraAktif = false; komutButonGuncelle(); okumaBitti(); return; }
       const o = liste[i++];
       const el = o.once ? o.once() : o.el;
       if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -865,6 +870,7 @@
     if (TTS) speechSynthesis.cancel();
     if (calanEl) calanEl.classList.remove('caliyor');
     komutButonGuncelle();
+    okumaBitti();
   }
 
   // ---------- Sesli komut (Türkçe, düğmesiz: uygulama açıkken sürekli dinler) ----------
@@ -883,6 +889,7 @@
     if (dokunusGerek) { t = '👆 Dinlemem için ekrana bir kez dokun'; c = 'uyari'; }
     else if (duraklat) { t = '⏸ Senin Fransızcanı dinliyorum'; }
     else if (sonDuyulan) { t = '🎙️ “' + sonDuyulan + '”'; }
+    else if (siraAktif && okurken) { t = '🔊 Okuyorum · durdurmak için ekrana dokun'; c = 'okuyor'; }
     else if (siraAktif && komutRec) { t = '🔊 Okuyorum · durdurmak için “dur” de'; c = 'okuyor'; }
     else if (komutRec && !mikAcik) { t = '🎙️ Mikrofon açılıyor…'; }
     else if (komutRec) { t = '🎙️ Dinliyorum · komut söyle'; c = 'dinliyor'; }
@@ -1154,7 +1161,7 @@
   let mikAcik = false;   // mikrofondan ses gerçekten geliyor mu
 
   function komutDinle() {
-    if (!SR || !dinlemeAcik || duraklat || komutRec || document.hidden) return;
+    if (!SR || !dinlemeAcik || duraklat || okurken || komutRec || document.hidden) return;
     const rec = new SR();
     rec.lang = 'tr-TR';
     rec.continuous = true;
@@ -1217,6 +1224,30 @@
     if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } }
     komutButonGuncelle();
   }
+  // iPhone'da mikrofon açıkken sesli okuma çalmıyor/kısık çalıyor: okurken mikrofonu kapat, bitince yeniden aç
+  let okurken = false, okumaZaman = null;
+  function okumaBasladi() {
+    if (!IOS) return;
+    clearTimeout(okumaZaman);
+    if (!okurken) {
+      okurken = true;
+      if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } }
+      komutButonGuncelle();
+    }
+  }
+  function okumaBitti() {
+    if (!okurken) return;
+    clearTimeout(okumaZaman);
+    okumaZaman = setTimeout(() => {
+      if (siraAktif || (TTS && speechSynthesis.speaking)) return;
+      okurken = false;
+      komutDinle();
+      komutButonGuncelle();
+    }, 600);
+  }
+  window.okumaBasladi = okumaBasladi;
+  window.okumaBitti = okumaBitti;
+
   function komutDevam() {
     duraklat = false;
     setTimeout(komutDinle, 300);
@@ -1228,6 +1259,13 @@
   let sonBaslatma = 0;
   const dokunus = () => {
     if (ilkDokunus) { ilkDokunus = false; sesKilidiAc(); }
+    if (siraAktif && okurken) {   // iPhone: okurken ekrana dokununca dur ve mikrofonu hemen (dokunuşla) aç
+      siraDurdur();
+      clearTimeout(okumaZaman); okurken = false;
+      sonBaslatma = Date.now();
+      komutDinle();
+      return;
+    }
     if (Date.now() - sonBaslatma < 1500) return;   // touchend + click aynı dokunuş
     sonBaslatma = Date.now();
     // Dokunuş anında başlat: iPhone mikrofonu ancak böyle açar
