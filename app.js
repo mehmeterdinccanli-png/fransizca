@@ -1186,6 +1186,7 @@
     rec.onend = () => {
       if (komutRec !== rec) return;
       komutRec = null;
+      if (hata && hata !== 'aborted' && hata !== 'no-speech') kaydet('⚠ hata: ' + hata, false);
       if (hata === 'not-allowed' || hata === 'service-not-allowed') {
         dokunusGerek = true;
         if (hata === 'service-not-allowed') bildir(HATA_MESAJ[hata]);
@@ -1234,6 +1235,7 @@
       ${ornek('Sayma', ["60'tan 100'e kadar say", "1'den 20'ye kadar say", "50'ye kadar say", "100'den 90'a geri say"])}
       ${ornek('Set / grup okuma', ['Ayları say', 'Renkleri oku', 'Meyveleri Türkçesiyle oku', 'Aylar setini aç', "Set 5'i aç", '3. grubu aç', 'Hepsini oku'])}
       ${ornek('Durdurma', ['Dur', 'Durdur', 'Sus', 'Yeter'])}
+      <p class="ipucu"><small>Cihaz: ${navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'ana ekran uygulaması' : 'tarayıcı'} · konuşma tanıma ${SR ? 'var' : 'yok'} · Türkçe ses ${sesTr ? 'var' : 'yok'} · Fransızca ses ${sesFr ? 'var' : 'yok'}</small></p>
       <h3>Son duyduklarım</h3><p class="ipucu"><small>✗ olanları anlayamadım. Hangi komutun tutmadığını buradan görebilirsin.</small></p>
       <ul class="komut-liste duyulan-liste">${duyulanListesiHtml()}</ul>`;
   }
