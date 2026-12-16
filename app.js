@@ -584,7 +584,8 @@
     if (!el) return;
     el.hidden = !SR;
     let t, c = '';
-    if (dokunusGerek) { t = '👆 Dinlemem için ekrana bir kez dokun'; c = 'uyari'; }
+    if (perde) perde.hidden = !dokunusGerek;
+    if (dokunusGerek) { t = '🎙️ Başlat\'a dokun'; c = 'uyari'; }
     else if (duraklat) { t = '⏸ Senin Fransızcanı dinliyorum'; }
     else if (sonDuyulan) { t = '🎙️ “' + sonDuyulan + '”'; }
     else if (siraAktif && okurken) { t = '🔊 Okuyorum · durdurmak için ekrana dokun'; c = 'okuyor'; }
@@ -795,6 +796,7 @@
     const tr = turkceMi(k);
 
     if (durMu(k)) return () => { siraDurdur(); bildir('⏹ Durdum.'); };
+    if (k.some(w => basliyor(w, 'kulaklık'))) return () => kulaklikAyarla(!k.some(w => basliyor(w, 'kapat') || basliyor(w, 'çıkar')));
     if (k.some(w => basliyor(w, 'mikrofon'))) return () => bildir('🎙️ Mikrofon açık, dinliyorum. Komutunu söyle.');
     if (k.includes('geri') && !sayMi(k)) return () => history.back();
 
@@ -924,8 +926,17 @@
   }
   // iPhone'da mikrofon açıkken sesli okuma çalmıyor/kısık çalıyor: okurken mikrofonu kapat, bitince yeniden aç
   let okurken = false, okumaZaman = null;
+  const KULAKLIK = 'fkh-kulaklik';
+  let kulaklik = oku_(KULAKLIK) === true;
+  function kulaklikAyarla(acik) {
+    kulaklik = acik;
+    yaz_(KULAKLIK, acik);
+    const cb = app.querySelector('.kulaklik-sec');
+    if (cb) cb.checked = acik;
+    bildir(acik ? '🎧 Kulaklık modu açık: okurken de dinliyorum, “dur” diyebilirsin.' : '🔈 Kulaklık modu kapalı: okurken mikrofonu kapatırım.');
+  }
   function okumaBasladi() {
-    if (!IOS) return;
+    if (!IOS || kulaklik) return;
     clearTimeout(okumaZaman);
     if (!okurken) {
       okurken = true;
@@ -964,17 +975,20 @@
       komutDinle();
       return;
     }
-    if (Date.now() - sonBaslatma < 1500) return;   // touchend + click aynı dokunuş
-    sonBaslatma = Date.now();
-    // Dokunuş anında başlat: iPhone mikrofonu ancak böyle açar
-    if (dokunusGerek || (komutRec && !mikAcik)) {
-      dokunusGerek = false;
-      if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } }
-      komutDinle();
-    } else if (!komutRec) komutDinle();
   };
   document.addEventListener('touchend', dokunus, true);
   document.addEventListener('click', dokunus, true);
+
+  // iPhone mikrofonu yalnızca dokunuşla açar: gerekince ekranı kaplayan tek bir "Başlat" perdesi göster
+  const perde = document.getElementById('mik-perde');
+  if (perde) perde.addEventListener('click', e => {
+    e.preventDefault(); e.stopPropagation();
+    sesKilidiAc();
+    dokunusGerek = false;
+    sonBaslatma = Date.now();
+    if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (err) { /* yoksay */ } }
+    komutDinle();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } } }
     else komutDinle();
@@ -987,16 +1001,22 @@
     const ornek = (b, l) => `<h3>${b}</h3><ul class="komut-liste">${l.map(s => `<li>“${s}”</li>`).join('')}</ul>`;
     app.innerHTML = `
       <p class="ipucu">Düğmeye gerek yok: uygulama açıkken <b>sürekli dinlerim</b>. Komutu <b>Türkçe</b> söylemen yeter; okurken <b>“dur”</b> dersen dururum. Alttaki çubukta ne duyduğumu görürsün.<br>
-      <small>iPhone kuralı: uygulamayı açtıktan sonra ekrana <b>bir kez</b> dokunman gerekebilir (sesli okuma ve mikrofon izni için). İlk seferde mikrofon izni sorulur, “İzin ver” de.</small></p>
+      <small>iPhone kuralı: uygulamayı açınca bir kez <b>🎙️ Başlat</b>'a dokunman gerekir (sesli okuma ve mikrofon izni için). İlk seferde mikrofon izni sorulur, “İzin ver” de.</small></p>
+      <label class="komut-ayar"><input type="checkbox" class="kulaklik-sec"${kulaklik ? ' checked' : ''}>
+        <span><b>🎧 Kulaklık modu</b><br><small>Kulaklık takılıyken aç: okurken de dinlerim, <b>“dur”</b> sesle çalışır. Kulaklıksız iPhone'da okurken mikrofonu kapatmam gerekir, yoksa ses çıkmaz. Sesle de açılır: “Kulaklık modunu aç” / “Kulaklık modunu kapat”.</small></span></label>
       ${ornek('Bölüm açma', ['Fiiller ve çekimler başlığını aç', 'Sayılara geç', 'Kelimelere geç', 'Cümlelere geç', 'Soru kelimelerini aç', 'Kendimi tanıtıyorum', 'Alıştırmaya geç', 'Ana sayfa', 'Geri', 'Komutlar'])}
       ${ornek('Fiil çekimi', ['Oturmak fiilini tüm çekimleri ile söyle', 'Gitmek fiilini çek', 'Olmak fiilinin çekimini Türkçesiyle söyle'])}
       ${ornek('Sayma', ["60'tan 100'e kadar say", "1'den 20'ye kadar say", "50'ye kadar say", "100'den 90'a geri say"])}
       ${ornek('Set / grup okuma', ['Ayları say', 'Renkleri oku', 'Meyveleri Türkçesiyle oku', 'Aylar setini aç', "Set 5'i aç", '3. grubu aç', 'Hepsini oku'])}
-      ${ornek('Durdurma', ['Dur', 'Durdur', 'Sus', 'Yeter'])}
+      ${ornek('Durdurma ve ayarlar', ['Dur', 'Durdur', 'Sus', 'Yeter', 'Kulaklık modunu aç', 'Kulaklık modunu kapat', 'Mikrofonu aç'])}
       <p class="ipucu"><small>Cihaz: ${navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'ana ekran uygulaması' : 'tarayıcı'} · konuşma tanıma ${SR ? 'var' : 'yok'} · Türkçe ses ${sesTr ? 'var' : 'yok'} · Fransızca ses ${sesFr ? 'var' : 'yok'}</small></p>
       <h3>Son duyduklarım</h3><p class="ipucu"><small>✗ olanları anlayamadım. Hangi komutun tutmadığını buradan görebilirsin.</small></p>
       <ul class="komut-liste duyulan-liste">${duyulanListesiHtml()}</ul>`;
   }
+
+  app.addEventListener('change', e => {
+    if (e.target.matches('.kulaklik-sec')) kulaklikAyarla(e.target.checked);
+  });
 
   // ---------- Yönlendirme ----------
   function goster() {

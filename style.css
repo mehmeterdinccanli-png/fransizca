@@ -314,3 +314,21 @@ main { padding-bottom: 80px; }
 .komut-liste li { background: var(--kart); border: 1px solid var(--cizgi); border-radius: 10px; padding: 10px 12px; }
 .duyulan-liste li.iyi { border-color: #bfe5cc; }
 .duyulan-liste li.kotu { border-color: #f3c4c0; color: #a1271e; }
+.mik-perde {
+  position: fixed; inset: 0; z-index: 30;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(23, 32, 51, .55); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+}
+.mik-perde-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  width: min(80vw, 320px); padding: 30px 20px; border-radius: 24px;
+  background: var(--kart); color: var(--yazi); box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+}
+.mik-perde-btn span { font-size: 54px; }
+.mik-perde-btn b { font-size: 24px; color: var(--mavi); }
+.mik-perde-btn small { font-size: 14px; color: var(--soluk); line-height: 1.4; }
+.komut-ayar {
+  display: flex; gap: 12px; align-items: flex-start;
+  background: var(--kart); border: 1px solid var(--cizgi); border-radius: 14px; padding: 14px; margin: 6px 0 10px;
+}
+.komut-ayar input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
