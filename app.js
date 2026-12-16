@@ -900,8 +900,30 @@
     .replace(/[’`´]/g, "'").replace(/'[a-zçğıöşüâîû]+/g, '')       // 60'tan -> 60, oturmak'ı -> oturmak
     .split(/[^a-zçğıöşüâîûéèêàôœ0-9]+/).filter(Boolean);
 
+  // Tanıyıcının küçük yazım farklarını tolere et: Türkçe harfleri sadeleştir, çift harfleri teke indir
+  const sade = s => s.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ğ/g, 'g')
+    .replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/[âà]/g, 'a').replace(/[îï]/g, 'i').replace(/û/g, 'u').replace(/(.)\1+/g, '$1');
+  function lev(a, b) {
+    let o = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const y = [i];
+      for (let j = 1; j <= b.length; j++) y[j] = Math.min(o[j] + 1, y[j - 1] + 1, o[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      o = y;
+    }
+    return o[b.length];
+  }
+  // w kelimesi h ile başlıyor mu (4+ harfte 1 harf hataya izin ver)
+  function basliyor(w, h) {
+    const a = sade(w), b = sade(h);
+    if (a.startsWith(b)) return true;
+    if (b.length < 5 || a.length < b.length || a[0] !== b[0]) return false;
+    return Math.min(lev(a.slice(0, b.length), b), lev(a.slice(0, b.length + 1), b), lev(a.slice(0, b.length - 1), b)) <= 1;
+  }
+  const ayni = (w, h) => sade(w) === sade(h);
+  const yakin = (w, h) => { const a = sade(w), b = sade(h); return b.length >= 5 && a[0] === b[0] && lev(a, b) <= 1; };
+
   const DUR = ['dur', 'durdur', 'sus', 'yeter', 'dursun', 'kes', 'stop', 'bekle'];
-  const durMu = k => k.some(w => DUR.includes(w));
+  const durMu = k => k.some(w => DUR.includes(w) || sade(w) === 'dur');
   const sayMi = k => k.some(w => w === 'say' || w === 'saysana' || w === 'sayın' || w.startsWith('sayar') || w === 'sayabilir');
   const okuMu = k => sayMi(k) || k.some(w => /^(oku|söyle|dinlet|seslendir|tekrarla)/.test(w));
   const turkceMi = k => k.some(w => w.startsWith('türkçe'));
@@ -942,12 +964,15 @@
       const fr = o.fr.toLowerCase();
       let p = 0;
       if (ifade === fr || icerik.includes(fr)) p = 5;
+      else if (icerik.some(w => yakin(w, fr))) p = 3.5;
       anlamlar.forEach((a, j) => {
-        if (ifade === a) p = Math.max(p, j === 0 ? 4 : 3);
-        else if ((' ' + ifade + ' ').includes(' ' + a + ' ')) p = Math.max(p, 2);
+        if (ayni(ifade, a)) p = Math.max(p, j === 0 ? 4 : 3);
+        else if ((' ' + sade(ifade) + ' ').includes(' ' + sade(a) + ' ')) p = Math.max(p, 2);
+        else if (!a.includes(' ') && icerik.some(w => ayni(w, a))) p = Math.max(p, 2.5);
+        else if (icerik.some(w => yakin(w, a)) || yakin(ifade, a)) p = Math.max(p, 2);
         else {
           const kok = a.replace(/m[ae]k$/, '');
-          if (!a.includes(' ') && kok.length >= 3 && icerik.some(w => w.startsWith(kok))) p = Math.max(p, 1);
+          if (!a.includes(' ') && kok.length >= 3 && icerik.some(w => basliyor(w, kok))) p = Math.max(p, 1);
         }
       });
       if (p && (!en || p > en.p)) en = { p, g, o, i };
@@ -973,8 +998,8 @@
     tumGruplar().forEach(x => {
       const bk = kelimeler(x.g.baslik).filter(w => w.length >= 3 && !/^\d+$/.test(w) && w !== 'ile');
       if (!bk.length) return;
-      const tutan = bk.filter(b => icerik.some(w => w === b || w.startsWith(b) ||
-        (b.startsWith(w) && w.length >= 4 && w.length >= b.length - 2))).length;
+      const tutan = bk.filter(b => icerik.some(w => basliyor(w, b) ||
+        (basliyor(b, w) && w.length >= 4 && w.length >= b.length - 2))).length;
       if (tutan < bk.length) return;
       const p = bk.length * 2 + (x.yol === bolum ? 1 : 0);
       if (!en || p > en.p) en = Object.assign({ p }, x);
@@ -984,15 +1009,15 @@
 
   const BOLUMLER = [
     [w => w === 'anasayfa' || w === 'menü' || w === 'başa', '#/'],
-    [w => w.startsWith('soru'), '#/sorular'],
-    [w => w.startsWith('fiil') || w.startsWith('çekim'), '#/fiiller'],
-    [w => w.startsWith('kelime'), '#/kelime'],
-    [w => w.startsWith('sayı'), '#/sayilar/1'],
-    [w => w.startsWith('cümle'), '#/cumleler'],
-    [w => w.startsWith('tanıt') || w === 'kendimi', '#/tanitim'],
-    [w => w.startsWith('kamera') || w.startsWith('görüntü'), '#/kamera'],
-    [w => w.startsWith('alıştırma'), '#/alistirma'],
-    [w => w.startsWith('komut') || w.startsWith('yardım'), '#/komutlar']
+    [w => basliyor(w, 'soru'), '#/sorular'],
+    [w => basliyor(w, 'fiil') || basliyor(w, 'çekim'), '#/fiiller'],
+    [w => basliyor(w, 'kelime'), '#/kelime'],
+    [w => basliyor(w, 'sayı') && w.length > 3, '#/sayilar/1'],
+    [w => basliyor(w, 'cümle'), '#/cumleler'],
+    [w => basliyor(w, 'tanıt') || w === 'kendimi', '#/tanitim'],
+    [w => basliyor(w, 'kamera') || basliyor(w, 'görüntü'), '#/kamera'],
+    [w => basliyor(w, 'alıştırma'), '#/alistirma'],
+    [w => basliyor(w, 'komut') || basliyor(w, 'yardım'), '#/komutlar']
   ];
 
   function git(hash) {
@@ -1068,7 +1093,7 @@
     if (k.includes('geri') && !sayMi(k)) return () => history.back();
 
     // "oturmak fiilini tüm çekimleri ile söyle"
-    const fiilKelimesi = k.some(w => w.startsWith('fiil') || w.startsWith('çekim'));
+    const fiilKelimesi = k.some(w => basliyor(w, 'fiil') || basliyor(w, 'çekim'));
     const f = (fiilKelimesi || okuMu(k)) ? fiilBul(k) : null;
     if (f && (fiilKelimesi ? f.p >= 1 : f.p >= 3)) return () => fiilCekimOku(f, tr);
 
@@ -1102,14 +1127,26 @@
     return null;
   }
 
-  function komutIsle(secenekler) {
-    duyulanGoster(secenekler[0] || '');
+  const duyulanlar = [];   // son duyulan komutlar (Komutlar ekranında listelenir)
+  function komutIsle(secenekler, sonMu) {
     for (const s of secenekler) {
       const is = komutCoz(s);
-      if (is) { is(); return; }
+      if (is) { kaydet(s, true); duyulanGoster(s); is(); return true; }
     }
-    // Anlaşılmayan sesler (ortam sesi, okunan Fransızca) sessizce geçilir; duyulan metin durum çubuğunda görünür
+    if (sonMu) kaydet(secenekler[0] || '', false);
+    return false;
   }
+  function kaydet(m, ok) {
+    m = m.trim();
+    if (!m) return;
+    duyulanlar.unshift({ m, ok });
+    if (duyulanlar.length > 15) duyulanlar.pop();
+    const ul = app.querySelector('.duyulan-liste');
+    if (ul) ul.innerHTML = duyulanListesiHtml();
+  }
+  const duyulanListesiHtml = () => duyulanlar.length
+    ? duyulanlar.map(d => `<li class="${d.ok ? 'iyi' : 'kotu'}">${d.ok ? '✓' : '✗'} “${esc(d.m)}”</li>`).join('')
+    : '<li>Henüz bir şey duymadım.</li>';
 
   function komutDinle() {
     if (!SR || !dinlemeAcik || duraklat || komutRec || document.hidden) return;
@@ -1118,16 +1155,31 @@
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 3;
-    let hata = '';
+    let hata = '', bekle = null, bitti = false;
+    // Komut işlenince oturumu kapat; onend yenisini açar (birikmiş eski sözler karışmasın)
+    const yenile = () => { bitti = true; clearTimeout(bekle); try { rec.abort(); } catch (err) { /* yoksay */ } };
     rec.onresult = e => {
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (!r.isFinal) {
-          // "dur" cümle bitmeden yakalansın
-          if (siraAktif && durMu(kelimeler(r[0].transcript))) siraDurdur();
-          continue;
-        }
-        komutIsle(Array.from(r, a => a.transcript));
+      if (bitti) return;
+      const metin = Array.from(e.results, r => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim();
+      const son = e.results[e.results.length - 1];
+      const secenekler = e.results.length === 1 ? Array.from(son, a => a.transcript) : [metin];
+      const k = kelimeler(metin);
+      if (durMu(k)) {           // "dur" cümle bitmeden yakalansın
+        if (siraAktif) siraDurdur();
+        kaydet(metin, true); duyulanGoster(metin);
+        yenile();
+        return;
+      }
+      if (!siraAktif) duyulanGoster(metin);
+      clearTimeout(bekle);
+      const dene = sonMu => {
+        if (bitti) return;
+        if (komutIsle(secenekler, sonMu) || sonMu) yenile();
+      };
+      if (son.isFinal) dene(true);
+      else {
+        bekle = setTimeout(() => dene(false), 1100);   // kısa sessizlik: anlaşıldıysa çalıştır
+        if (k.length > 16) bekle = setTimeout(() => dene(true), 1100);  // gürültü birikti
       }
     };
     rec.onerror = e => { hata = e.error; };
@@ -1181,7 +1233,9 @@
       ${ornek('Fiil çekimi', ['Oturmak fiilini tüm çekimleri ile söyle', 'Gitmek fiilini çek', 'Olmak fiilinin çekimini Türkçesiyle söyle'])}
       ${ornek('Sayma', ["60'tan 100'e kadar say", "1'den 20'ye kadar say", "50'ye kadar say", "100'den 90'a geri say"])}
       ${ornek('Set / grup okuma', ['Ayları say', 'Renkleri oku', 'Meyveleri Türkçesiyle oku', 'Aylar setini aç', "Set 5'i aç", '3. grubu aç', 'Hepsini oku'])}
-      ${ornek('Durdurma', ['Dur', 'Durdur', 'Sus', 'Yeter'])}`;
+      ${ornek('Durdurma', ['Dur', 'Durdur', 'Sus', 'Yeter'])}
+      <h3>Son duyduklarım</h3><p class="ipucu"><small>✗ olanları anlayamadım. Hangi komutun tutmadığını buradan görebilirsin.</small></p>
+      <ul class="komut-liste duyulan-liste">${duyulanListesiHtml()}</ul>`;
   }
 
   // ---------- Yönlendirme ----------
