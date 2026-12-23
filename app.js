@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { frNum, trNum, temizFr, kontrol } = window.Mantik;
+  const { frNum, trNum, temizFr } = window.Mantik;
   const SETLER = window.KELIME_SETLERI;
   const GRUPLAR = window.CUMLE_GRUPLARI;
   const SORULAR = window.SORU_GRUPLARI || [];
@@ -144,92 +144,10 @@
       calanEl = el;
       u.onend = u.onerror = () => el.classList.remove('caliyor');
     }
-    if (window.okumaBasladi) {
-      window.okumaBasladi();
-      u.addEventListener('end', window.okumaBitti);
-      u.addEventListener('error', window.okumaBitti);
-    }
     speechSynthesis.speak(u);
     return u;
   }
   const oku = (fr, el) => konus(fr, 'fr', el);
-
-  // ---------- Konuşma tanıma ----------
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let aktifDinleme = null;
-  const HATA_MESAJ = {
-    'not-allowed': 'Mikrofon izni verilmedi. Ayarlar\'dan mikrofon ve konuşma tanıma iznini aç.',
-    'service-not-allowed': 'Konuşma tanıma kapalı. iPhone\'da Ayarlar > Siri\'den "Siri ve Dikte"yi aç.',
-    'no-speech': 'Ses duyulmadı, tekrar dene.',
-    'network': 'Konuşma tanıma için internet bağlantısı gerekiyor.',
-    'audio-capture': 'Mikrofon bulunamadı.',
-    'aborted': ''
-  };
-
-  // Fransızca dinler; olay sırası: basla() -> sonuc(metin, guven) | hata(mesaj) -> bitti()
-  function tani({ basla, sonuc, hata, bitti }) {
-    if (!SR) {
-      bildir('Bu tarayıcıda konuşma tanıma yok. iPhone\'da Safari, bilgisayarda Chrome kullan.');
-      return;
-    }
-    if (aktifDinleme) { aktifDinleme.abort(); aktifDinleme = null; }
-    komutDuraklat();
-    siraDurdur();
-    if (TTS) speechSynthesis.cancel();
-    const rec = new SR();
-    rec.lang = 'fr-FR';
-    rec.interimResults = false;
-    rec.continuous = false;
-    rec.maxAlternatives = 1;
-    let cevapGeldi = false;
-    rec.onresult = e => {
-      cevapGeldi = true;
-      const ilk = e.results[0][0];
-      sonuc(ilk.transcript, ilk.confidence);
-    };
-    rec.onerror = e => {
-      cevapGeldi = true;
-      const m = e.error in HATA_MESAJ ? HATA_MESAJ[e.error] : 'Bir sorun oldu (' + e.error + '), tekrar dene.';
-      if (m) hata(m);
-    };
-    rec.onend = () => {
-      if (!cevapGeldi) hata(HATA_MESAJ['no-speech']);
-      if (aktifDinleme === rec) aktifDinleme = null;
-      bitti();
-      if (!aktifDinleme) komutDevam();
-    };
-    aktifDinleme = rec;
-    basla();
-    try { rec.start(); } catch (err) { aktifDinleme = null; bitti(); komutDevam(); bildir('Mikrofon başlatılamadı, tekrar dene.'); }
-  }
-
-  const guvenYazi = g => (g > 0 ? ' (güven %' + Math.round(g * 100) + ')' : '');
-
-  // Kelime/cümle listesindeki "Sen söyle"
-  function listedeDinle(hedef, id, kartEl) {
-    const mikBtn = kartEl.querySelector('.mik');
-    const duyulanEl = kartEl.querySelector('.duyulan');
-    const sonucEl = kartEl.querySelector('.sonuc');
-    tani({
-      basla() {
-        mikBtn.classList.add('dinliyor');
-        mikBtn.textContent = '🎙️ Dinliyorum…';
-        sonucGoster(sonucEl, undefined);
-        duyulanEl.textContent = '';
-      },
-      sonuc(metin, guven) {
-        const { dogru, sebep } = kontrol(hedef, metin, guven);
-        denemeKaydet(id, dogru);
-        sonucGoster(sonucEl, dogru);
-        duyulanEl.textContent = 'Duyulan: ' + metin + guvenYazi(guven) + (sebep === 'emin-degil' ? ' — net anlaşılmadı' : '');
-      },
-      hata(m) { duyulanEl.textContent = m; },
-      bitti() {
-        mikBtn.classList.remove('dinliyor');
-        mikBtn.textContent = '🎤 Sen söyle';
-      }
-    });
-  }
 
   function sonucGoster(el, dogru) {
     if (dogru === undefined) { el.className = el.className.replace(/ ?(iyi|kotu)/g, ''); el.textContent = ''; return; }
@@ -241,7 +159,7 @@
 
   // ---------- Ekranlar ----------
   let aktifOgeler = [];  // açık listedeki kelime/cümleler
-  let aktifOnek = '';
+  let aktifOnek = '';    // açık listenin hafıza öneki
 
   function ust(metin, geriHedef) {
     baslik.textContent = metin;
@@ -279,10 +197,6 @@
           <span class="ana-ikon">🙋‍♂️</span>
           <span class="ana-yazi"><b>KENDİMİ TANITIYORUM</b><span>Ezber metni · ${TANITIM.reduce((a, g) => a + g.ogeler.length, 0)} cümle</span></span>
         </a>
-        <a class="ana-kart beyaz" href="#/komutlar">
-          <span class="ana-ikon">🎙️</span>
-          <span class="ana-yazi"><b>SESLİ KOMUT</b><span>Düğmesiz, sürekli dinler: “Sayılara geç”, “dur”… Komut listesi</span></span>
-        </a>
         <a class="ana-kart lacivert" href="#/alistirma">
           <span class="ana-ikon">🎯</span>
           <span class="ana-yazi"><b>ALIŞTIRMA</b><span>${alt}</span></span>
@@ -314,10 +228,8 @@
             <span class="fr">🔊 ${frHtml(o.fr)}</span>
             <span class="tr">${esc(o.tr)}</span>
           </button>
-          <div class="alt">
-            <button class="mik" data-i="${i}">🎤 Sen söyle</button>
+          <div class="alt"${o.cekim || sonDurum(onek + i) !== undefined ? '' : ' hidden'}>
             ${o.cekim ? `<button class="cekim-ac" data-i="${i}">Çekim ▾</button>` : ''}
-            <span class="duyulan"></span>
             <span class="sonuc"></span>
           </div>
           ${o.cekim ? `<div class="cekim" hidden>${cekimSatirlari(o.cekim).map(([g], j) =>
@@ -351,7 +263,7 @@
   }
 
   // ---------- Alıştırma ----------
-  let oyun = null;  // { sorular, i, cevaplar: [{oge, dogru, duyulan}], cevaplandi }
+  let oyun = null;  // { sorular, i, cevaplar: [{oge, dogru}], cevaplandi }
 
   function alistirmaGiris() {
     ust('Alıştırma', '');
@@ -367,7 +279,7 @@
           <div class="cubuk"><div style="width:${yuzde}%"></div></div>
           <p class="kilit-sayi">${n} / ${ALISTIRMA_KILIDI}</p>
           <p class="ipucu">Hafızaya giren öğeler:<br>
-            • <b>Kelime</b>, <b>cümle</b>, <b>soru kelimesi</b> ve <b>fiillerde</b> “🎤 Sen söyle” ile denediklerin<br>
+            • <b>Kelime</b>, <b>cümle</b>, <b>soru kelimesi</b> ve <b>fiillerde</b> dokunup dinlediklerin<br>
             • <b>Sayılarda</b> dokunup dinlediklerin</p>
           <p class="ipucu">Şu an: ${say('Kelime')} kelime · ${say('Cümle')} cümle · ${say('Soru')} soru · ${say('Fiil')} fiil · ${say('Tanıtım')} tanıtım · ${say('Sayı')} sayı</p>
         </div>`;
@@ -381,7 +293,7 @@
     const trYok = TTS && sesYuklendi && !sesTr;
     app.innerHTML = `
       <div class="alistirma-giris">
-        <p class="ipucu">Türkçesi yazılır${trYok ? '' : ' ve okunur'}, sen <b>Fransızcasını söylersin</b>. Hafızandaki öğelerden karışık ${SORU_SAYISI} soru; daha önce yanlış yaptıkların daha sık gelir.</p>
+        <p class="ipucu">Türkçesi yazılır${trYok ? '' : ' ve okunur'}, sen <b>Fransızcasını hatırlarsın</b>; cevabı açıp <b>Bildim</b> ya da <b>Bilemedim</b> dersin. Hafızandaki öğelerden karışık ${SORU_SAYISI} soru; daha önce yanlış yaptıkların daha sık gelir.</p>
         <button class="basla">▶ Alıştırmayı başlat</button>
         <div class="istatistik">
           <div><b>${n}</b><span>hafızada</span></div>
@@ -435,62 +347,43 @@
           <span class="puan">✓ ${dogruSay}</span>
         </div>
         <div class="soru-kart">
-          <p class="soru-ipucu">Fransızcasını söyle:</p>
+          <p class="soru-ipucu">Fransızcası ne?</p>
           <div class="soru-tr${o.tur === 'Sayı' ? ' sayi-soru' : ''}">${esc(o.tr)}</div>
           ${o.tur === 'Sayı' ? `<div class="soru-alt">${esc(o.trSoz)}</div>` : ''}
           <button class="tr-dinle">🔊 Soruyu dinle</button>
         </div>
-        <button class="buyuk-mik">🎤 Söyle</button>
+        <button class="cevap-goster">Cevabı göster</button>
         <div class="cevap" hidden>
-          <div class="sonuc buyuk"></div>
           <div class="cevap-metin">
-            <span class="cevap-baslik"></span>
+            <span class="cevap-baslik">Doğrusu:</span>
             <button class="cevap-dinle">🔊 ${frHtml(o.fr)}</button>
-            <span class="duyulan"></span>
           </div>
         </div>
-        <div class="oyun-alt">
-          <button class="gec">Bilmiyorum</button>
-          <button class="sonraki" hidden>Sonraki ›</button>
+        <div class="oyun-alt" hidden>
+          <button class="bilemedim">✗ Bilemedim</button>
+          <button class="bildim">✓ Bildim</button>
         </div>
       </div>`;
     konus(o.trSoz, 'tr');
   }
 
-  function cevapla(dogru, duyulanMetin) {
+  function cevapGoster() {
+    app.querySelector('.cevap-goster').hidden = true;
+    app.querySelector('.cevap').hidden = false;
+    app.querySelector('.oyun-alt').hidden = false;
+    oku(oyun.sorular[oyun.i].fr, app.querySelector('.cevap-dinle'));
+  }
+
+  function cevapla(dogru) {
     if (oyun.cevaplandi) return;
     oyun.cevaplandi = true;
     const o = oyun.sorular[oyun.i];
     denemeKaydet(o.id, dogru);
-    oyun.cevaplar.push({ oge: o, dogru, duyulan: duyulanMetin });
-    const cevapEl = app.querySelector('.cevap');
-    cevapEl.hidden = false;
-    sonucGoster(cevapEl.querySelector('.sonuc'), dogru);
-    cevapEl.querySelector('.cevap-baslik').textContent = dogru ? 'Doğru!' : 'Doğrusu:';
-    cevapEl.classList.toggle('iyi', dogru);
-    cevapEl.classList.toggle('kotu', !dogru);
-    if (duyulanMetin) cevapEl.querySelector('.duyulan').textContent = 'Duyulan: ' + duyulanMetin;
-    app.querySelector('.buyuk-mik').hidden = true;
-    app.querySelector('.gec').hidden = true;
-    const sonraki = app.querySelector('.sonraki');
-    sonraki.hidden = false;
-    sonraki.textContent = oyun.i + 1 >= oyun.sorular.length ? 'Sonucu gör ›' : 'Sonraki ›';
-    if (!dogru) oku(o.fr, cevapEl.querySelector('.cevap-dinle'));
-  }
-
-  function oyundaDinle() {
-    const o = oyun.sorular[oyun.i];
-    const btn = app.querySelector('.buyuk-mik');
-    const bilgi = app.querySelector('.soru-ipucu');
-    tani({
-      basla() { btn.classList.add('dinliyor'); btn.textContent = '🎙️ Dinliyorum…'; },
-      sonuc(metin, guven) {
-        const { dogru, sebep } = kontrol(o.fr, metin, guven);
-        cevapla(dogru, metin + guvenYazi(guven) + (sebep === 'emin-degil' ? ' — net anlaşılmadı' : ''));
-      },
-      hata(m) { bilgi.textContent = m; },
-      bitti() { btn.classList.remove('dinliyor'); btn.textContent = '🎤 Tekrar söyle'; }
-    });
+    oyun.cevaplar.push({ oge: o, dogru });
+    if (TTS) speechSynthesis.cancel();
+    oyun.i++;
+    soruGoster();
+    window.scrollTo(0, 0);
   }
 
   function alistirmaSonu() {
@@ -523,8 +416,6 @@
       </div>`;
   }
 
-  const sinirla = (v, a, b) => Math.min(b, Math.max(a, v));
-
   // iPhone sesli okumayı yalnızca dokunuşla açar: dokunuş anında sessiz bir okuma yapıp kilidi aç
   function sesKilidiAc() {
     if (!TTS) return;
@@ -534,494 +425,10 @@
     speechSynthesis.speak(u);
   }
 
-  // ---------- Sıralı okuma (sesli komutlar için) ----------
-  // liste: [{ metin, dil, el | once() -> el, sonra(), ara }]
-  let siraTur = 0, siraAktif = false;
-  function siraOku(liste) {
-    const tur = ++siraTur;
-    siraAktif = true;
-    komutButonGuncelle();
-    let i = 0;
-    const adim = () => {
-      if (tur !== siraTur) return;
-      if (i >= liste.length) { siraAktif = false; komutButonGuncelle(); okumaBitti(); return; }
-      const o = liste[i++];
-      const el = o.once ? o.once() : o.el;
-      if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      const u = konus(o.metin, o.dil || 'fr', el);
-      if (o.sonra) o.sonra();
-      if (!u) { setTimeout(adim, 50); return; }
-      let gecti = false;
-      u.onend = u.onerror = () => {
-        if (gecti) return;
-        gecti = true;
-        if (el) el.classList.remove('caliyor');
-        setTimeout(adim, o.ara || 350);
-      };
-    };
-    adim();
-  }
-  function siraDurdur() {
-    siraTur++;
-    if (!siraAktif) return;
-    siraAktif = false;
-    if (TTS) speechSynthesis.cancel();
-    if (calanEl) calanEl.classList.remove('caliyor');
-    komutButonGuncelle();
-    okumaBitti();
-  }
-
-  // ---------- Sesli komut (Türkçe, düğmesiz: uygulama açıkken sürekli dinler) ----------
-  const komutDurumEl = document.getElementById('komut');
-  let dinlemeAcik = !!SR;     // sürekli dinleme istenen durum
-  let duraklat = false;       // "Sen söyle" Fransızca dinlerken komut dinleme bekler
-  let dokunusGerek = false;   // tarayıcı izin vermedi: ilk dokunuşta yeniden başlat
-  let komutRec = null;
-  let sonDuyulan = '', sonDuyulanZaman;
-
-  function komutButonGuncelle() {
-    const el = komutDurumEl;
-    if (!el) return;
-    el.hidden = !SR;
-    let t, c = '';
-    if (perde) perde.hidden = !dokunusGerek;
-    if (dokunusGerek) { t = '🎙️ Başlat\'a dokun'; c = 'uyari'; }
-    else if (duraklat) { t = '⏸ Senin Fransızcanı dinliyorum'; }
-    else if (sonDuyulan) { t = '🎙️ “' + sonDuyulan + '”'; }
-    else if (siraAktif && okurken) { t = '🔊 Okuyorum · durdurmak için ekrana dokun'; c = 'okuyor'; }
-    else if (siraAktif && komutRec) { t = '🔊 Okuyorum · durdurmak için “dur” de'; c = 'okuyor'; }
-    else if (komutRec && !mikAcik) { t = '🎙️ Mikrofon açılıyor…'; }
-    else if (komutRec) { t = '🎙️ Dinliyorum · komut söyle'; c = 'dinliyor'; }
-    else { t = '🎙️ …'; }
-    el.textContent = t;
-    el.className = 'komut-durum ' + c;
-  }
-  function duyulanGoster(m) {
-    sonDuyulan = m.trim().slice(0, 60);
-    clearTimeout(sonDuyulanZaman);
-    sonDuyulanZaman = setTimeout(() => { sonDuyulan = ''; komutButonGuncelle(); }, 2500);
-    komutButonGuncelle();
-  }
-
-  const kelimeler = s => s.toLocaleLowerCase('tr-TR')
-    .replace(/[’`´]/g, "'").replace(/'[a-zçğıöşüâîû]+/g, '')       // 60'tan -> 60, oturmak'ı -> oturmak
-    .split(/[^a-zçğıöşüâîûéèêàôœ0-9]+/).filter(Boolean);
-
-  // Tanıyıcının küçük yazım farklarını tolere et: Türkçe harfleri sadeleştir, çift harfleri teke indir
-  const sade = s => s.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ğ/g, 'g')
-    .replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/[âà]/g, 'a').replace(/[îï]/g, 'i').replace(/û/g, 'u').replace(/(.)\1+/g, '$1');
-  function lev(a, b) {
-    let o = Array.from({ length: b.length + 1 }, (_, i) => i);
-    for (let i = 1; i <= a.length; i++) {
-      const y = [i];
-      for (let j = 1; j <= b.length; j++) y[j] = Math.min(o[j] + 1, y[j - 1] + 1, o[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      o = y;
-    }
-    return o[b.length];
-  }
-  // w kelimesi h ile başlıyor mu (4+ harfte 1 harf hataya izin ver)
-  function basliyor(w, h) {
-    const a = sade(w), b = sade(h);
-    if (a.startsWith(b)) return true;
-    if (b.length < 5 || a.length < b.length || a[0] !== b[0]) return false;
-    return Math.min(lev(a.slice(0, b.length), b), lev(a.slice(0, b.length + 1), b), lev(a.slice(0, b.length - 1), b)) <= 1;
-  }
-  const ayni = (w, h) => sade(w) === sade(h);
-  const yakin = (w, h) => { const a = sade(w), b = sade(h); return b.length >= 5 && a[0] === b[0] && lev(a, b) <= 1; };
-
-  const DUR = ['dur', 'durdur', 'sus', 'yeter', 'dursun', 'kes', 'stop', 'bekle'];
-  const durMu = k => k.some(w => DUR.includes(w) || sade(w) === 'dur');
-  const sayMi = k => k.some(w => w === 'say' || w === 'saysana' || w === 'sayın' || w.startsWith('sayar') || w === 'sayabilir');
-  const okuMu = k => sayMi(k) || k.some(w => /^(oku|söyle|dinlet|seslendir|tekrarla)/.test(w));
-  const turkceMi = k => k.some(w => w.startsWith('türkçe'));
-
-  // Türkçe sayıları çöz: "60 100", "altmıştan yüze", "yüz yirmi beşe" -> [60, 100] ...
-  const TR_SAYI = [['sıfır', 0], ['altmış', 60], ['yetmiş', 70], ['seksen', 80], ['doksan', 90], ['dokuz', 9], ['sekiz', 8],
-    ['yirmi', 20], ['otuz', 30], ['kırk', 40], ['elli', 50], ['bir', 1], ['iki', 2], ['üç', 3], ['dört', 4], ['beş', 5],
-    ['altı', 6], ['yedi', 7], ['yüz', 100], ['bin', 1000], ['on', 10]];
-  function sayilariBul(k) {
-    const sonuc = [];
-    let deger = null;
-    const bitir = () => { if (deger !== null) sonuc.push(deger); deger = null; };
-    for (const w of k) {
-      const d = /^(\d+)/.exec(w);
-      if (d) { bitir(); sonuc.push(+d[1]); continue; }
-      const es = TR_SAYI.find(([s]) => w === s || (w.startsWith(s) && w.length - s.length <= 4));
-      if (!es) { bitir(); continue; }
-      const v = es[1];
-      if (v === 100) deger = (deger || 1) * 100;
-      else if (v === 1000) deger = (deger || 1) * 1000;
-      else deger = (deger || 0) + v;
-      if (w !== es[0]) bitir();   // ek aldıysa (altmış-tan) sayı burada biter
-    }
-    bitir();
-    return sonuc;
-  }
-
-  // Komut cümlesindeki dolgu kelimeleri
-  const DOLGU = /^(fiil.*|çekim.*|tüm|bütün|hepsi.*|tamam|ile|söyle(r|sene|yin|yebilir.*)?|oku(r|sana|yun)?|çek(er|sene)?|de|da|bana|onu|lütfen|şimdiki|zaman|şimdi|oradan|sonra|dinlet.*|seslendir.*|say|aç|geç|git|göster|başlı.*|bölüm.*|set.*|gru[pb].*|türkçe.*|kadar|mısın|misin|musun|bir|ve|tekrarla.*)$/;
-
-  function fiilBul(k) {
-    const icerik = k.filter(w => !DOLGU.test(w));
-    if (!icerik.length) return null;
-    const ifade = icerik.join(' ');
-    let en = null;
-    FIILLER.forEach(g => g.ogeler.forEach((o, i) => {
-      const anlamlar = o.tr.replace(/\([^)]*\)/g, '').split(',').map(s => s.trim().toLocaleLowerCase('tr-TR')).filter(Boolean);
-      const fr = o.fr.toLowerCase();
-      let p = 0;
-      if (ifade === fr || icerik.includes(fr)) p = 5;
-      else if (icerik.some(w => yakin(w, fr))) p = 3.5;
-      anlamlar.forEach((a, j) => {
-        if (ayni(ifade, a)) p = Math.max(p, j === 0 ? 4 : 3);
-        else if ((' ' + sade(ifade) + ' ').includes(' ' + sade(a) + ' ')) p = Math.max(p, 2);
-        else if (!a.includes(' ') && icerik.some(w => ayni(w, a))) p = Math.max(p, 2.5);
-        else if (icerik.some(w => yakin(w, a)) || yakin(ifade, a)) p = Math.max(p, 2);
-        else {
-          const kok = a.replace(/m[ae]k$/, '');
-          if (!a.includes(' ') && kok.length >= 3 && icerik.some(w => basliyor(w, kok))) p = Math.max(p, 1);
-        }
-      });
-      if (p && (!en || p > en.p)) en = { p, g, o, i };
-    }));
-    return en;
-  }
-
-  function tumGruplar() {
-    const l = [];
-    SETLER.forEach(g => l.push({ yol: 'kelime', g, ogeler: g.kelimeler }));
-    GRUPLAR.forEach(g => l.push({ yol: 'cumleler', g, ogeler: g.cumleler }));
-    SORULAR.forEach(g => l.push({ yol: 'sorular', g, ogeler: g.ogeler }));
-    FIILLER.forEach(g => l.push({ yol: 'fiiller', g, ogeler: g.ogeler }));
-    TANITIM.forEach(g => l.push({ yol: 'tanitim', g, ogeler: g.ogeler }));
-    return l;
-  }
-
-  // "ayları say" -> Aylar seti; başlığın bütün kelimeleri komutta geçmeli
-  function grupBul(k) {
-    const icerik = k.filter(w => !/^\d+$/.test(w));
-    const bolum = location.hash.replace(/^#\/?/, '').split('/')[0];
-    let en = null;
-    tumGruplar().forEach(x => {
-      const bk = kelimeler(x.g.baslik).filter(w => w.length >= 3 && !/^\d+$/.test(w) && w !== 'ile');
-      if (!bk.length) return;
-      const tutan = bk.filter(b => icerik.some(w => basliyor(w, b) ||
-        (basliyor(b, w) && w.length >= 4 && w.length >= b.length - 2))).length;
-      if (tutan < bk.length) return;
-      const p = bk.length * 2 + (x.yol === bolum ? 1 : 0);
-      if (!en || p > en.p) en = Object.assign({ p }, x);
-    });
-    return en;
-  }
-
-  const BOLUMLER = [
-    [w => w === 'anasayfa' || w === 'menü' || w === 'başa', '#/'],
-    [w => basliyor(w, 'soru'), '#/sorular'],
-    [w => basliyor(w, 'fiil') || basliyor(w, 'çekim'), '#/fiiller'],
-    [w => basliyor(w, 'kelime'), '#/kelime'],
-    [w => basliyor(w, 'sayı') && w.length > 3, '#/sayilar/1'],
-    [w => basliyor(w, 'cümle'), '#/cumleler'],
-    [w => basliyor(w, 'tanıt') || w === 'kendimi', '#/tanitim'],
-    [w => basliyor(w, 'alıştırma'), '#/alistirma'],
-    [w => basliyor(w, 'komut') || basliyor(w, 'yardım'), '#/komutlar']
-  ];
-
-  function git(hash) {
-    if (location.hash !== hash) history.pushState(null, '', hash);
-    goster();
-  }
-
-  function fiilCekimOku(b, turkce) {
-    const { g, o, i } = b;
-    git('#/fiiller/' + g.id);
-    const li = app.querySelector(`.oge[data-i="${i}"]`);
-    if (!li) return;
-    const kutu = li.querySelector('.cekim'), ac = li.querySelector('.cekim-ac');
-    if (kutu) { kutu.hidden = false; if (ac) ac.textContent = 'Çekim ▴'; }
-    const liste = [{ metin: o.fr, el: li.querySelector('.dinle'), ara: 700 }];
-    if (turkce) liste.push({ metin: o.tr, dil: 'tr', el: li.querySelector('.dinle'), ara: 600 });
-    cekimSatirlari(o.cekim || []).forEach(([, s], j) => liste.push({ metin: s, el: li.querySelector(`.cekim-dinle[data-j="${j}"]`) }));
-    siraOku(liste);
-  }
-
-  function sayiSay(a, b) {
-    a = sinirla(a, 0, 1000); b = sinirla(b, 0, 1000);
-    const adim = a <= b ? 1 : -1, liste = [];
-    for (let n = a; n !== b + adim; n += adim) {
-      liste.push({
-        metin: frNum(n), ara: 250,
-        once() {
-          const blok = Math.min(10, Math.max(1, Math.ceil(n / 100)));
-          if (location.hash !== '#/sayilar/' + blok) { history.replaceState(null, '', '#/sayilar/' + blok); sayilar(blok); }
-          return app.querySelector(`.sayi[data-n="${n}"]`);
-        },
-        sonra() {
-          if (n < 1) return;
-          dinlemeKaydet('s' + n);
-          const el = app.querySelector(`.sayi[data-n="${n}"]`);
-          if (el) el.classList.add('dinlendi');
-        }
-      });
-    }
-    if (!location.hash.startsWith('#/sayilar')) history.pushState(null, '', '#/sayilar/' + Math.max(1, Math.ceil(a / 100)));
-    goster();
-    siraOku(liste);
-  }
-
-  // Açık sayfadaki her şeyi sırayla oku
-  function sayfaOku(turkce) {
-    const sayiEl = app.querySelectorAll('.sayi');
-    if (sayiEl.length) {
-      const ns = Array.from(sayiEl, el => +el.dataset.n);
-      sayiSay(ns[0], ns[ns.length - 1]);
-      return true;
-    }
-    const dugmeler = app.querySelectorAll('.ogeler .dinle, .paragraf');
-    if (!dugmeler.length || !aktifOgeler.length) return false;
-    const liste = [];
-    dugmeler.forEach(el => {
-      const o = aktifOgeler[el.dataset.i];
-      if (!o) return;
-      liste.push({ metin: o.fr, el });
-      if (turkce && o.tr) liste.push({ metin: o.tr, dil: 'tr', el, ara: 600 });
-    });
-    siraOku(liste);
-    return true;
-  }
-
-  // Bir komut cümlesini çöz; anlaşılırsa yapılacak işi döndür
-  function komutCoz(metin) {
-    const k = kelimeler(metin);
-    if (!k.length) return null;
-    const tr = turkceMi(k);
-
-    if (durMu(k)) return () => { siraDurdur(); bildir('⏹ Durdum.'); };
-    if (k.some(w => basliyor(w, 'kulaklık'))) return () => kulaklikAyarla(!k.some(w => basliyor(w, 'kapat') || basliyor(w, 'çıkar')));
-    if (k.some(w => basliyor(w, 'mikrofon'))) return () => bildir('🎙️ Mikrofon açık, dinliyorum. Komutunu söyle.');
-    if (k.includes('geri') && !sayMi(k)) return () => history.back();
-
-    // "oturmak fiilini tüm çekimleri ile söyle"
-    const fiilKelimesi = k.some(w => basliyor(w, 'fiil') || basliyor(w, 'çekim'));
-    const f = (fiilKelimesi || okuMu(k)) ? fiilBul(k) : null;
-    if (f && (fiilKelimesi ? f.p >= 1 : f.p >= 3)) return () => fiilCekimOku(f, tr);
-
-    // "60'tan 100'e kadar say"
-    if (sayMi(k)) {
-      const s = sayilariBul(k);
-      if (s.length >= 2) return () => sayiSay(s[0], s[1]);
-      if (s.length === 1) return () => sayiSay(1, s[0]);
-    }
-
-    // "ayları say", "renkleri oku"
-    const g = grupBul(k);
-    if (g && okuMu(k)) return () => { git('#/' + g.yol + '/' + g.g.id); sayfaOku(tr); };
-
-    // "fiiller ve çekimler başlığını aç", "kelimelere geç"
-    for (const [test, hash] of BOLUMLER) if (k.some(test) || (hash === '#/' && k.join(' ').includes('ana sayfa'))) return () => git(hash);
-
-    // "aylar setini aç", "set 5", "3. grup"
-    if (g) return () => git('#/' + g.yol + '/' + g.g.id);
-    const no = sayilariBul(k)[0];
-    if (no && k.some(w => w.startsWith('set'))) return () => git('#/kelime/' + no);
-    if (no && k.some(w => /^gru[pb]/.test(w))) {
-      const bolum = location.hash.replace(/^#\/?/, '').split('/')[0] || 'fiiller';
-      return () => git('#/' + (['cumleler', 'sorular', 'tanitim', 'kelime'].includes(bolum) ? bolum : 'fiiller') + '/' + no);
-    }
-
-    // "hepsini oku", "say", "başla"
-    if (okuMu(k) || k.some(w => w.startsWith('başla') || w.startsWith('hepsi') || w.startsWith('tümü') || w === 'devam')) {
-      return () => { if (!sayfaOku(tr)) bildir('Bu sayfada okunacak liste yok. Önce bir set aç.'); };
-    }
-    return null;
-  }
-
-  const duyulanlar = [];   // son duyulan komutlar (Komutlar ekranında listelenir)
-  function komutIsle(secenekler, sonMu) {
-    for (const s of secenekler) {
-      const is = komutCoz(s);
-      if (is) { kaydet(s, true); duyulanGoster(s); is(); return true; }
-    }
-    if (sonMu) kaydet(secenekler[0] || '', false);
-    return false;
-  }
-  function kaydet(m, ok) {
-    m = m.trim();
-    if (!m) return;
-    duyulanlar.unshift({ m, ok });
-    if (duyulanlar.length > 15) duyulanlar.pop();
-    const ul = app.querySelector('.duyulan-liste');
-    if (ul) ul.innerHTML = duyulanListesiHtml();
-  }
-  const duyulanListesiHtml = () => duyulanlar.length
-    ? duyulanlar.map(d => `<li class="${d.ok ? 'iyi' : 'kotu'}">${d.ok ? '✓' : '✗'} “${esc(d.m)}”</li>`).join('')
-    : '<li>Henüz bir şey duymadım.</li>';
-
-  // iPhone/iPad: mikrofon yalnızca dokunuşla gerçekten açılır; açılmazsa kullanıcıdan bir dokunuş iste
-  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  let mikAcik = false;   // mikrofondan ses gerçekten geliyor mu
-
-  function komutDinle() {
-    if (!SR || !dinlemeAcik || duraklat || okurken || komutRec || document.hidden) return;
-    const rec = new SR();
-    rec.lang = 'tr-TR';
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.maxAlternatives = 3;
-    let hata = '', bekle = null, islenen = 0;   // islenen: bu oturumda işlenmiş kelime sayısı
-    mikAcik = false;
-    const sesGeldi = () => { if (!mikAcik) { mikAcik = true; komutButonGuncelle(); } };
-    rec.onaudiostart = rec.onsoundstart = rec.onspeechstart = sesGeldi;
-    // Mikrofon 3 sn içinde açılmazsa (iPhone dokunuşsuz başlatmayı sessizce yok sayar) dokunuş iste
-    const bekci = setTimeout(() => {
-      if (komutRec === rec && !mikAcik) { komutRec = null; dokunusGerek = true; try { rec.abort(); } catch (e) { /* yoksay */ } komutButonGuncelle(); }
-    }, 3000);
-    rec.onresult = e => {
-      sesGeldi();
-      // iPhone sürekli modda sözleri tek bir sonuçta biriktirir: yalnızca yeni kelimelere bak
-      const metin = Array.from(e.results, r => r[0].transcript).join(' ');
-      const k = kelimeler(metin);
-      if (k.length < islenen) islenen = k.length;
-      const yeni = k.slice(islenen);
-      if (!yeni.length) return;
-      const son = e.results[e.results.length - 1];
-      const secenekler = [yeni.join(' ')];
-      if (islenen === 0 && e.results.length === 1) Array.from(son).slice(1).forEach(a => secenekler.push(a.transcript));
-      clearTimeout(bekle);
-      if (durMu(yeni)) {          // "dur" cümle bitmeden yakalansın
-        if (siraAktif) siraDurdur();
-        kaydet(yeni.join(' '), true); duyulanGoster(yeni.join(' '));
-        islenen = k.length;
-        return;
-      }
-      if (!siraAktif) duyulanGoster(yeni.join(' '));
-      const dene = sonMu => {
-        if (komutIsle(secenekler, sonMu) || sonMu) islenen = k.length;
-      };
-      if (son.isFinal) dene(true);
-      else bekle = setTimeout(() => dene(yeni.length > 16), 1100);   // kısa sessizlik: anlaşıldıysa çalıştır
-    };
-    rec.onerror = e => { hata = e.error; };
-    rec.onend = () => {
-      clearTimeout(bekci); clearTimeout(bekle);
-      if (komutRec !== rec) return;
-      komutRec = null;
-      if (hata && hata !== 'aborted' && hata !== 'no-speech') kaydet('⚠ hata: ' + hata, false);
-      if (hata === 'not-allowed' || hata === 'service-not-allowed' || !mikAcik) {
-        dokunusGerek = true;
-        if (hata === 'service-not-allowed') bildir(HATA_MESAJ[hata]);
-      } else {
-        setTimeout(komutDinle, hata === 'network' ? 3000 : 250);
-      }
-      komutButonGuncelle();
-    };
-    komutRec = rec;
-    try { rec.start(); dokunusGerek = false; } catch (err) { komutRec = null; dokunusGerek = true; clearTimeout(bekci); }
-    komutButonGuncelle();
-  }
-
-  function komutDuraklat() {
-    duraklat = true;
-    if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } }
-    komutButonGuncelle();
-  }
-  // iPhone'da mikrofon açıkken sesli okuma çalmıyor/kısık çalıyor: okurken mikrofonu kapat, bitince yeniden aç
-  let okurken = false, okumaZaman = null;
-  const KULAKLIK = 'fkh-kulaklik';
-  let kulaklik = oku_(KULAKLIK) === true;
-  function kulaklikAyarla(acik) {
-    kulaklik = acik;
-    yaz_(KULAKLIK, acik);
-    const cb = app.querySelector('.kulaklik-sec');
-    if (cb) cb.checked = acik;
-    bildir(acik ? '🎧 Kulaklık modu açık: okurken de dinliyorum, “dur” diyebilirsin.' : '🔈 Kulaklık modu kapalı: okurken mikrofonu kapatırım.');
-  }
-  function okumaBasladi() {
-    if (!IOS || kulaklik) return;
-    clearTimeout(okumaZaman);
-    if (!okurken) {
-      okurken = true;
-      if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } }
-      komutButonGuncelle();
-    }
-  }
-  function okumaBitti() {
-    if (!okurken) return;
-    clearTimeout(okumaZaman);
-    okumaZaman = setTimeout(() => {
-      if (siraAktif || (TTS && speechSynthesis.speaking)) return;
-      okurken = false;
-      komutDinle();
-      komutButonGuncelle();
-    }, 600);
-  }
-  window.okumaBasladi = okumaBasladi;
-  window.okumaBitti = okumaBitti;
-
-  function komutDevam() {
-    duraklat = false;
-    setTimeout(komutDinle, 300);
-    komutButonGuncelle();
-  }
-
-  // iPhone sesli okumayı ve (gerekirse) mikrofonu ilk dokunuşta açar
-  let ilkDokunus = true;
-  let sonBaslatma = 0;
-  const dokunus = () => {
-    if (ilkDokunus) { ilkDokunus = false; sesKilidiAc(); }
-    if (siraAktif && okurken) {   // iPhone: okurken ekrana dokununca dur ve mikrofonu hemen (dokunuşla) aç
-      siraDurdur();
-      clearTimeout(okumaZaman); okurken = false;
-      sonBaslatma = Date.now();
-      komutDinle();
-      return;
-    }
-  };
-  document.addEventListener('touchend', dokunus, true);
-  document.addEventListener('click', dokunus, true);
-
-  // iPhone mikrofonu yalnızca dokunuşla açar: gerekince ekranı kaplayan tek bir "Başlat" perdesi göster
-  const perde = document.getElementById('mik-perde');
-  if (perde) perde.addEventListener('click', e => {
-    e.preventDefault(); e.stopPropagation();
-    sesKilidiAc();
-    dokunusGerek = false;
-    sonBaslatma = Date.now();
-    if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (err) { /* yoksay */ } }
-    komutDinle();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (komutRec) { const r = komutRec; komutRec = null; try { r.abort(); } catch (e) { /* yoksay */ } } }
-    else komutDinle();
-    komutButonGuncelle();
-  });
-  if (IOS) { dokunusGerek = true; komutButonGuncelle(); } else setTimeout(komutDinle, 500);
-
-  function komutlarEkrani() {
-    ust('Sesli Komutlar', '');
-    const ornek = (b, l) => `<h3>${b}</h3><ul class="komut-liste">${l.map(s => `<li>“${s}”</li>`).join('')}</ul>`;
-    app.innerHTML = `
-      <p class="ipucu">Düğmeye gerek yok: uygulama açıkken <b>sürekli dinlerim</b>. Komutu <b>Türkçe</b> söylemen yeter; okurken <b>“dur”</b> dersen dururum. Alttaki çubukta ne duyduğumu görürsün.<br>
-      <small>iPhone kuralı: uygulamayı açınca bir kez <b>🎙️ Başlat</b>'a dokunman gerekir (sesli okuma ve mikrofon izni için). İlk seferde mikrofon izni sorulur, “İzin ver” de.</small></p>
-      <label class="komut-ayar"><input type="checkbox" class="kulaklik-sec"${kulaklik ? ' checked' : ''}>
-        <span><b>🎧 Kulaklık modu</b><br><small>Kulaklık takılıyken aç: okurken de dinlerim, <b>“dur”</b> sesle çalışır. Kulaklıksız iPhone'da okurken mikrofonu kapatmam gerekir, yoksa ses çıkmaz. Sesle de açılır: “Kulaklık modunu aç” / “Kulaklık modunu kapat”.</small></span></label>
-      ${ornek('Bölüm açma', ['Fiiller ve çekimler başlığını aç', 'Sayılara geç', 'Kelimelere geç', 'Cümlelere geç', 'Soru kelimelerini aç', 'Kendimi tanıtıyorum', 'Alıştırmaya geç', 'Ana sayfa', 'Geri', 'Komutlar'])}
-      ${ornek('Fiil çekimi', ['Oturmak fiilini tüm çekimleri ile söyle', 'Gitmek fiilini çek', 'Olmak fiilinin çekimini Türkçesiyle söyle'])}
-      ${ornek('Sayma', ["60'tan 100'e kadar say", "1'den 20'ye kadar say", "50'ye kadar say", "100'den 90'a geri say"])}
-      ${ornek('Set / grup okuma', ['Ayları say', 'Renkleri oku', 'Meyveleri Türkçesiyle oku', 'Aylar setini aç', "Set 5'i aç", '3. grubu aç', 'Hepsini oku'])}
-      ${ornek('Durdurma ve ayarlar', ['Dur', 'Durdur', 'Sus', 'Yeter', 'Kulaklık modunu aç', 'Kulaklık modunu kapat', 'Mikrofonu aç'])}
-      <p class="ipucu"><small>Cihaz: ${navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'ana ekran uygulaması' : 'tarayıcı'} · konuşma tanıma ${SR ? 'var' : 'yok'} · Türkçe ses ${sesTr ? 'var' : 'yok'} · Fransızca ses ${sesFr ? 'var' : 'yok'}</small></p>
-      <h3>Son duyduklarım</h3><p class="ipucu"><small>✗ olanları anlayamadım. Hangi komutun tutmadığını buradan görebilirsin.</small></p>
-      <ul class="komut-liste duyulan-liste">${duyulanListesiHtml()}</ul>`;
-  }
-
-  app.addEventListener('change', e => {
-    if (e.target.matches('.kulaklik-sec')) kulaklikAyarla(e.target.checked);
-  });
+  document.addEventListener('touchend', sesKilidiAc, { capture: true, once: true });
 
   // ---------- Yönlendirme ----------
   function goster() {
-    if (aktifDinleme) { aktifDinleme.abort(); aktifDinleme = null; }
-    siraDurdur();
     if (TTS) speechSynthesis.cancel();
     app.classList.remove('tr-gizli');
     const p = location.hash.replace(/^#\/?/, '').split('/');
@@ -1031,7 +438,7 @@
       const s = SETLER.find(x => x.id === no);
       if (!s) return anaSayfa();
       ust('Set ' + s.id, 'kelime');
-      ogeListesi(s, s.kelimeler, 'k' + s.id + '-', 'Kelimeye dokun → Fransızcasını dinle. <b>Sen söyle</b> → telaffuzunu kontrol et.');
+      ogeListesi(s, s.kelimeler, 'k' + s.id + '-', 'Kelimeye dokun → Fransızcasını dinle.');
     } else if (p[0] === 'kelime') {
       ust('Kelime Setleri', '');
       app.innerHTML = grupListesi(SETLER, 'kelimeler', 'kelime', 'k');
@@ -1039,7 +446,7 @@
       const g = GRUPLAR.find(x => x.id === no);
       if (!g) return anaSayfa();
       ust('Cümleler ' + g.id, 'cumleler');
-      ogeListesi(g, g.cumleler, 'c' + g.id + '-', 'Cümleye dokun → Fransızcasını dinle. <b>Sen söyle</b> → telaffuzunu kontrol et. <small>(e) = konuşan kadınsa sona -e eklenir.</small>');
+      ogeListesi(g, g.cumleler, 'c' + g.id + '-', 'Cümleye dokun → Fransızcasını dinle. <small>(e) = konuşan kadınsa sona -e eklenir.</small>');
     } else if (p[0] === 'cumleler') {
       ust('Günlük Cümleler', '');
       app.innerHTML = grupListesi(GRUPLAR, 'cumleler', 'cumleler', 'c');
@@ -1047,7 +454,7 @@
       const g = SORULAR.find(x => x.id === no);
       if (!g) return anaSayfa();
       ust('Sorular ' + g.id, 'sorular');
-      ogeListesi(g, g.ogeler, 'q' + g.id + '-', 'Dokun → Fransızcasını dinle. <b>Sen söyle</b> → telaffuzunu kontrol et. <small>(e) eril, (d) dişil.</small>');
+      ogeListesi(g, g.ogeler, 'q' + g.id + '-', 'Dokun → Fransızcasını dinle. <small>(e) eril, (d) dişil.</small>');
     } else if (p[0] === 'sorular') {
       ust('Soru Kelimeleri', '');
       app.innerHTML = grupListesi(SORULAR, 'ogeler', 'sorular', 'q');
@@ -1067,7 +474,7 @@
       const g = TANITIM.find(x => x.id === no);
       if (!g) return anaSayfa();
       ust('Tanıtım ' + g.id, 'tanitim');
-      ogeListesi(g, g.ogeler, 't' + g.id + '-', 'Cümleye dokun → dinle. <b>Sen söyle</b> → ezberini ve telaffuzunu kontrol et.');
+      ogeListesi(g, g.ogeler, 't' + g.id + '-', 'Cümleye dokun → dinle.');
     } else if (p[0] === 'tanitim') {
       ust('Kendimi Tanıtıyorum', '');
       app.innerHTML = '<a class="tam-metin" href="#/tanitim/metin">📜 Tam metni gör ve dinle</a>' + grupListesi(TANITIM, 'ogeler', 'tanitim', 't');
@@ -1081,8 +488,6 @@
       app.innerHTML = '<p class="ipucu">Fransızca fiiller mastar ekine göre 3 gruba ayrılır: <b>1. grup</b> -er ile biter, düzenlidir. <b>2. grup</b> -ir ile biter, çoğulda -iss- alır. <b>3. grup</b> düzensizdir, ezberlenir.</p>' + grupListesi(FIILLER, 'ogeler', 'fiiller', 'f');
     } else if (p[0] === 'sayilar') {
       sayilar(no);
-    } else if (p[0] === 'komutlar') {
-      komutlarEkrani();
     } else if (p[0] === 'alistirma' && p[1] === 'oyun' && oyun) {
       soruGoster();
     } else if (p[0] === 'alistirma') {
@@ -1103,7 +508,6 @@
   app.addEventListener('click', e => {
     const btn = e.target.closest('button');
     if (!btn) return;
-    siraDurdur();
     const c = btn.classList;
     if (c.contains('sayi')) {
       const n = parseInt(btn.dataset.n, 10);
@@ -1111,6 +515,7 @@
       btn.classList.add('dinlendi');
       oku(frNum(n), btn);
     } else if (c.contains('dinle')) {
+      if (btn.closest('.oge[data-i]')) dinlemeKaydet(aktifOnek + btn.dataset.i);
       oku(aktifOgeler[btn.dataset.i].fr, btn);
     } else if (c.contains('tr-gizle')) {
       const gizli = app.classList.toggle('tr-gizli');
@@ -1121,9 +526,6 @@
       btn.textContent = kutu.hidden ? 'Çekim ▾' : 'Çekim ▴';
     } else if (c.contains('cekim-dinle')) {
       oku(cekimSatirlari(aktifOgeler[btn.dataset.i].cekim)[btn.dataset.j][1], btn);
-    } else if (c.contains('mik')) {
-      const i = btn.dataset.i;
-      listedeDinle(aktifOgeler[i].fr, aktifOnek + i, btn.closest('.oge'));
     } else if (c.contains('basla')) {
       alistirmaBaslat();
     } else if (!oyun) {
@@ -1131,16 +533,14 @@
     } else if (c.contains('tr-dinle')) {
       konus(oyun.sorular[oyun.i].trSoz, 'tr', btn);
       if (TTS && sesYuklendi && !sesTr) bildir('Bu cihazda Türkçe ses yüklü değil.');
-    } else if (c.contains('buyuk-mik')) {
-      oyundaDinle();
-    } else if (c.contains('gec')) {
-      cevapla(false, '');
+    } else if (c.contains('cevap-goster')) {
+      cevapGoster();
+    } else if (c.contains('bildim')) {
+      cevapla(true);
+    } else if (c.contains('bilemedim')) {
+      cevapla(false);
     } else if (c.contains('cevap-dinle')) {
       oku(oyun.sorular[oyun.i].fr, btn);
-    } else if (c.contains('sonraki')) {
-      oyun.i++;
-      soruGoster();
-      window.scrollTo(0, 0);
     }
   });
 

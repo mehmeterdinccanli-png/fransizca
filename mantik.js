@@ -1,4 +1,4 @@
-// Sayı çevirisi ve telaffuz karşılaştırma mantığı (arayüzden bağımsız)
+// Sayı çevirisi ve metin temizleme (arayüzden bağımsız)
 (function (g) {
   'use strict';
 
@@ -46,71 +46,7 @@
     return s.replace(/\s*\([^)]*\)/g, '').trim();
   }
 
-  function normalize(s) {
-    s = s.toLowerCase().replace(/[’`´]/g, "'").replace(/œ/g, 'oe').replace(/æ/g, 'ae');
-    s = s.replace(/(\d)[\s  .](?=\d{3}\b)/g, '$1');  // "1 000" -> "1000"
-    // Tanıyıcı sayıları rakamla yazabilir: "J'ai 30 ans" -> "j'ai trente ans"
-    s = s.replace(/\d+/g, d => {
-      const n = parseInt(d, 10);
-      return n >= 0 && n <= 1000 ? ' ' + frNum(n) + ' ' : d;
-    });
-    s = s.normalize('NFD').replace(/[̀-ͯ]/g, '');
-    return s.replace(/[^a-z0-9]+/g, ' ').trim();
-  }
-
-  // Kaba Fransızca ses anahtarı: okunmayan son harfler ve eş sesli yazımlar birleşir
-  // (ör. vert / verre / vers, pain / pin değil). Tanıyıcının eş sesli kelime seçmesini tolere eder.
-  function fonetik(s) {
-    return normalize(s).split(' ').map(w => {
-      w = w.replace(/eaux?/g, 'o').replace(/aux?$/, 'o').replace(/au/g, 'o')
-        .replace(/ph/g, 'f').replace(/qu/g, 'k').replace(/ch/g, 'S').replace(/gn/g, 'N')
-        .replace(/h/g, '').replace(/y/g, 'i')
-        .replace(/c(?=[ei])/g, 's').replace(/c/g, 'k')
-        .replace(/ai|ei/g, 'e');
-      if (w.length > 1) w = w.replace(/[stdxzp]+$/, '');
-      if (w.length > 2) w = w.replace(/e$/, '');
-      w = w.replace(/(.)\1+/g, '$1').replace(/(er|ez|et)$/, 'e');
-      return w;
-    }).join('');
-  }
-
-  function benzerlik(a, b) {
-    if (a === b) return 1;
-    if (!a.length || !b.length) return 0;
-    let onceki = Array.from({ length: b.length + 1 }, (_, i) => i);
-    for (let i = 1; i <= a.length; i++) {
-      const sat = [i];
-      for (let j = 1; j <= b.length; j++) {
-        sat[j] = Math.min(onceki[j] + 1, sat[j - 1] + 1, onceki[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      }
-      onceki = sat;
-    }
-    return 1 - onceki[b.length] / Math.max(a.length, b.length);
-  }
-
-  // Tanıyıcının güven puanı bunun altındaysa ("emin değilim") yanlış sayılır
-  const MIN_GUVEN = 0.7;
-
-  // hedef: doğru Fransızca metin; duyulan: tanıyıcının İLK tahmini;
-  // guven: tanıyıcının güven puanı (0–1). Bazı cihazlar 0/undefined verir, o zaman yok sayılır.
-  function kontrol(hedef, duyulan, guven) {
-    const hn = normalize(temizFr(hedef));
-    const dn = normalize(duyulan || '');
-    const kelimeSayisi = hn.split(' ').length;
-    let skor;
-    if (hn.replace(/ /g, '') === dn.replace(/ /g, '')) skor = 1;
-    // Aynı okunan farklı yazımlar (vert / verre / vers): tanıyıcı yazımı seçemez, doğru sayılır
-    else if (fonetik(hn) === fonetik(dn)) skor = 1;
-    else skor = benzerlik(hn.replace(/ /g, ''), dn.replace(/ /g, ''));
-
-    // Kelimelerde tam eşleşme şart; uzun cümlelerde çok küçük yazım farkına izin var
-    const esik = kelimeSayisi <= 3 ? 1 : 0.92;
-    const guvenVar = typeof guven === 'number' && guven > 0;
-    if (guvenVar && guven < MIN_GUVEN) return { dogru: false, skor, sebep: 'emin-degil' };
-    return { dogru: skor >= esik, skor, sebep: skor >= esik ? '' : 'farkli' };
-  }
-
-  const Mantik = { frNum, trNum, temizFr, normalize, fonetik, benzerlik, kontrol };
+  const Mantik = { frNum, trNum, temizFr };
   g.Mantik = Mantik;
   if (typeof module !== 'undefined') module.exports = Mantik;
 })(typeof window !== 'undefined' ? window : globalThis);
