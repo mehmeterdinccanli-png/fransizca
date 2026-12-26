@@ -56,6 +56,17 @@
     try { localStorage.removeItem('fkh-sonuclar'); } catch (e) { /* yoksay */ }
   }
 
+  // Yüz seti (11) İnsan bedeni setinin (10) devamına eklendi: eski kayıtları taşı
+  let tasindi = false;
+  for (let i = 0; i < 12; i++) {
+    const e = 'k11-' + i, y = 'k10-' + (12 + i);
+    if (!hafiza[e]) continue;
+    if (!hafiza[y]) hafiza[y] = hafiza[e];
+    delete hafiza[e];
+    tasindi = true;
+  }
+  if (tasindi) yaz_(HAFIZA, hafiza);
+
   function denemeKaydet(id, dogru) {
     const h = hafiza[id] || (hafiza[id] = { d: 0, y: 0 });
     if (dogru) h.d++; else h.y++;
