@@ -41,9 +41,9 @@
   }
 
   // ---------- Metin temizleme ----------
-  // "l'œil (e)" -> "l'œil",  "né(e)" -> "né"
+  // "l'œil (e)" -> "l'œil",  "né(e)" -> "né",  "jour ↔ nuit" -> "jour, nuit"
   function temizFr(s) {
-    return s.replace(/\s*\([^)]*\)/g, '').trim();
+    return s.replace(/\s*\([^)]*\)/g, '').replace(/\s*↔\s*/g, ', ').trim();
   }
 
   const Mantik = { frNum, trNum, temizFr };

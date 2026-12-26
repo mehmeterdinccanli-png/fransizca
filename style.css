@@ -267,6 +267,7 @@ h3 { font-size: 16px; margin: 22px 2px 8px; }
 }
 .cekim-dinle.caliyor { background: #eef4fb; border-color: var(--mavi); }
 .ana-kart.mor { background: #6b3fa0; color: #fff; }
+.ana-kart.camgobegi { background: #0f7285; color: #fff; }
 .tam-metin {
   display: block; margin: 0 0 12px; padding: 14px 16px; border-radius: 14px;
   background: #6b3fa0; color: #fff; font-weight: 700; text-decoration: none; text-align: center;

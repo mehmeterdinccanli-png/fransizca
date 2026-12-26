@@ -6,6 +6,7 @@
   const SORULAR = window.SORU_GRUPLARI || [];
   const FIILLER = window.FIIL_GRUPLARI || [];
   const TANITIM = window.TANITIM_GRUPLARI || [];
+  const ZITLAR = window.ZIT_GRUPLARI || [];
 
   // Çekim satırları: [ekranda, sesli]  ör. ["il/elle parle", "il parle"]
   const ZAMIR = [['je', 'je'], ['tu', 'tu'], ['il/elle', 'il'], ['nous', 'nous'], ['vous', 'vous'], ['ils/elles', 'ils']];
@@ -38,7 +39,7 @@
 
   // ---------- Hafıza ----------
   // hafiza[id] = { d: doğru sayısı, y: yanlış sayısı, sd: son deneme doğru mu, son: zaman, dn: dinleme sayısı }
-  // id: k<set>-<sıra> (kelime), c<grup>-<sıra> (cümle), q<grup>-<sıra> (soru kelimesi), f<grup>-<sıra> (fiil), t<grup>-<sıra> (tanıtım), s<sayı> (sayı)
+  // id: k<set>-<sıra> (kelime), c<grup>-<sıra> (cümle), q<grup>-<sıra> (soru kelimesi), f<grup>-<sıra> (fiil), t<grup>-<sıra> (tanıtım), z<grup>-<sıra> (zıt çift), s<sayı> (sayı)
   const HAFIZA = 'fkh-hafiza';
   const GECMIS = 'fkh-gecmis';
   const oku_ = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
@@ -101,6 +102,11 @@
       const g = TANITIM.find(x => x.id === +m[1]);
       const o = g && g.ogeler[+m[2]];
       return o && { id, tur: 'Tanıtım', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: g.baslik };
+    }
+    if ((m = /^z(\d+)-(\d+)$/.exec(id))) {
+      const g = ZITLAR.find(x => x.id === +m[1]);
+      const o = g && g.ogeler[+m[2]];
+      return o && { id, tur: 'Zıt', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: g.baslik };
     }
     if ((m = /^s(\d+)$/.exec(id))) {
       const n = +m[1];
@@ -176,6 +182,10 @@
         <a class="ana-kart mavi" href="#/kelime">
           <span class="ana-ikon">📚</span>
           <span class="ana-yazi"><b>KELİME</b><span>60 set · 720 kelime</span></span>
+        </a>
+        <a class="ana-kart camgobegi" href="#/zitlar">
+          <span class="ana-ikon">↔️</span>
+          <span class="ana-yazi"><b>ZIT KELİMELER</b><span>${ZITLAR.length} grup · ${ZITLAR.reduce((a, g) => a + g.ogeler.length, 0)} çift</span></span>
         </a>
         <a class="ana-kart beyaz" href="#/sayilar/1">
           <span class="ana-ikon">🔢</span>
@@ -279,9 +289,9 @@
           <div class="cubuk"><div style="width:${yuzde}%"></div></div>
           <p class="kilit-sayi">${n} / ${ALISTIRMA_KILIDI}</p>
           <p class="ipucu">Hafızaya giren öğeler:<br>
-            • <b>Kelime</b>, <b>cümle</b>, <b>soru kelimesi</b> ve <b>fiillerde</b> dokunup dinlediklerin<br>
+            • <b>Kelime</b>, <b>cümle</b>, <b>soru kelimesi</b>, <b>zıt kelime</b> ve <b>fiillerde</b> dokunup dinlediklerin<br>
             • <b>Sayılarda</b> dokunup dinlediklerin</p>
-          <p class="ipucu">Şu an: ${say('Kelime')} kelime · ${say('Cümle')} cümle · ${say('Soru')} soru · ${say('Fiil')} fiil · ${say('Tanıtım')} tanıtım · ${say('Sayı')} sayı</p>
+          <p class="ipucu">Şu an: ${say('Kelime')} kelime · ${say('Cümle')} cümle · ${say('Soru')} soru · ${say('Fiil')} fiil · ${say('Tanıtım')} tanıtım · ${say('Zıt')} zıt çift · ${say('Sayı')} sayı</p>
         </div>`;
       return;
     }
@@ -458,6 +468,14 @@
     } else if (p[0] === 'sorular') {
       ust('Soru Kelimeleri', '');
       app.innerHTML = grupListesi(SORULAR, 'ogeler', 'sorular', 'q');
+    } else if (p[0] === 'zitlar' && no) {
+      const g = ZITLAR.find(x => x.id === no);
+      if (!g) return anaSayfa();
+      ust('Zıtlar ' + g.id, 'zitlar');
+      ogeListesi(g, g.ogeler, 'z' + g.id + '-', 'Dokun → iki kelimeyi arka arkaya dinle. <small><b>un</b> eril, <b>une</b> dişil. Sıfatlarda parantez içi dişil hâlidir; parantez yoksa aynıdır.</small>');
+    } else if (p[0] === 'zitlar') {
+      ust('Zıt Kelimeler', '');
+      app.innerHTML = grupListesi(ZITLAR, 'ogeler', 'zitlar', 'z');
     } else if (p[0] === 'tanitim' && p[1] === 'metin') {
       ust('Tam Metin', 'tanitim');
       aktifOgeler = TANITIM.map(g => ({ fr: g.ogeler.map(o => o.fr).join(' ') }));
