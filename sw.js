@@ -1,5 +1,5 @@
 // Çevrimdışı çalışma: önce internetten güncelini dener, yoksa önbellekten açar.
-const ONBELLEK = 'fkh-v26';
+const ONBELLEK = 'fkh-v27';
 const DOSYALAR = [
   './', './index.html', './style.css', './app.js', './mantik.js', './data.js',
   './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'
