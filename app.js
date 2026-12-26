@@ -181,7 +181,7 @@
       <nav class="ana">
         <a class="ana-kart mavi" href="#/kelime">
           <span class="ana-ikon">📚</span>
-          <span class="ana-yazi"><b>KELİME</b><span>60 set · 720 kelime</span></span>
+          <span class="ana-yazi"><b>KELİME</b><span>${SETLER.length} set · ${SETLER.reduce((a, s) => a + s.kelimeler.length, 0)} kelime</span></span>
         </a>
         <a class="ana-kart camgobegi" href="#/zitlar">
           <span class="ana-ikon">↔️</span>
@@ -215,11 +215,11 @@
   }
 
   function grupListesi(gruplar, alan, yol, onekHarf) {
-    return '<ul class="setler">' + gruplar.map(g => {
+    return '<ul class="setler">' + gruplar.map((g, sira) => {
       const adet = g[alan].length;
       const d = dogruSayisi(onekHarf + g.id + '-', adet);
       return `<li><a class="set" href="#/${yol}/${g.id}">
-          <span class="set-no">${g.id}</span>
+          <span class="set-no">${sira + 1}</span>
           <span class="set-ad"><b>${esc(g.baslik)}</b><span>${esc(g.baslik_fr)}</span></span>
           <span class="set-ilerleme${d === adet ? ' tamam' : ''}">${d ? '✓ ' + d + '/' + adet : adet}</span>
         </a></li>`;
@@ -447,7 +447,7 @@
     if (p[0] === 'kelime' && no) {
       const s = SETLER.find(x => x.id === no);
       if (!s) return anaSayfa();
-      ust('Set ' + s.id, 'kelime');
+      ust('Set ' + (SETLER.indexOf(s) + 1), 'kelime');
       ogeListesi(s, s.kelimeler, 'k' + s.id + '-', 'Kelimeye dokun → Fransızcasını dinle.');
     } else if (p[0] === 'kelime') {
       ust('Kelime Setleri', '');
