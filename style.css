@@ -280,3 +280,14 @@ h3 { font-size: 16px; margin: 22px 2px 8px; }
 .tr-gizle { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--cizgi); background: #fff; font-size: 13px; }
 .dinle.paragraf { background: var(--kart); border: 1px solid var(--cizgi); border-radius: 14px; padding: 14px 16px; }
 .dinle.paragraf.caliyor { background: #eaf0fa; }
+
+/* ---------- Dişil / çoğul hâller ---------- */
+.haller { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px 16px; }
+.hal-dinle {
+  text-align: left; padding: 7px 10px; border-radius: 10px;
+  background: var(--zemin); border: 1px solid var(--cizgi);
+  font-size: 15px; color: var(--yazi);
+}
+.hal-dinle small, .cevap-hal small { font-size: 12px; color: var(--soluk); margin-right: 2px; }
+.hal-dinle.caliyor { background: #eef4fb; border-color: var(--mavi); }
+.cevap-hal { font-size: 16px; }

@@ -16,6 +16,9 @@
     return [g + ' ' + f, s + ' ' + f];
   });
 
+  // Kelimenin kendisi + dişil/çoğul hâlleri, art arda okunacak metin
+  const okunus = o => [...new Set([temizFr(o.fr), ...(o.haller || []).map(h => temizFr(h[1]))])].join('. ');
+
   const ALISTIRMA_KILIDI = 60;   // alıştırmanın açılması için hafızadaki en az öğe
   const SORU_SAYISI = 20;
 
@@ -92,7 +95,7 @@
     if ((m = /^k(\d+)-(\d+)$/.exec(id))) {
       const s = SETLER.find(x => x.id === +m[1]);
       const o = s && s.kelimeler[+m[2]];
-      return o && { id, tur: 'Kelime', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: s.baslik };
+      return o && { id, tur: 'Kelime', fr: o.fr, haller: o.haller, tr: o.tr, trSoz: o.tr, konu: s.baslik };
     }
     if ((m = /^c(\d+)-(\d+)$/.exec(id))) {
       const g = GRUPLAR.find(x => x.id === +m[1]);
@@ -117,7 +120,7 @@
     if ((m = /^z(\d+)-(\d+)$/.exec(id))) {
       const g = ZITLAR.find(x => x.id === +m[1]);
       const o = g && g.ogeler[+m[2]];
-      return o && { id, tur: 'Zıt', fr: o.fr, tr: o.tr, trSoz: o.tr, konu: g.baslik };
+      return o && { id, tur: 'Zıt', fr: o.fr, haller: o.haller, tr: o.tr, trSoz: o.tr, konu: g.baslik };
     }
     if ((m = /^s(\d+)$/.exec(id))) {
       const n = +m[1];
@@ -249,6 +252,8 @@
             <span class="fr">🔊 ${frHtml(o.fr)}</span>
             <span class="tr">${esc(o.tr)}</span>
           </button>
+          ${o.haller ? `<div class="haller">${o.haller.map(([ad, m], j) =>
+            `<button class="hal-dinle" data-i="${i}" data-j="${j}"><small>${esc(ad)}</small> ${esc(m)}</button>`).join('')}</div>` : ''}
           <div class="alt"${o.cekim || sonDurum(onek + i) !== undefined ? '' : ' hidden'}>
             ${o.cekim ? `<button class="cekim-ac" data-i="${i}">Çekim ▾</button>` : ''}
             <span class="sonuc"></span>
@@ -378,6 +383,7 @@
           <div class="cevap-metin">
             <span class="cevap-baslik">Doğrusu:</span>
             <button class="cevap-dinle">🔊 ${frHtml(o.fr)}</button>
+            ${(o.haller || []).map(([ad, m]) => `<span class="cevap-hal"><small>${esc(ad)}</small> ${esc(m)}</span>`).join('')}
           </div>
         </div>
         <div class="oyun-alt" hidden>
@@ -392,7 +398,7 @@
     app.querySelector('.cevap-goster').hidden = true;
     app.querySelector('.cevap').hidden = false;
     app.querySelector('.oyun-alt').hidden = false;
-    oku(oyun.sorular[oyun.i].fr, app.querySelector('.cevap-dinle'));
+    oku(okunus(oyun.sorular[oyun.i]), app.querySelector('.cevap-dinle'));
   }
 
   function cevapla(dogru) {
@@ -459,7 +465,7 @@
       const s = SETLER.find(x => x.id === no);
       if (!s) return anaSayfa();
       ust('Set ' + (SETLER.indexOf(s) + 1), 'kelime');
-      ogeListesi(s, s.kelimeler, 'k' + s.id + '-', 'Kelimeye dokun → Fransızcasını dinle.');
+      ogeListesi(s, s.kelimeler, 'k' + s.id + '-', 'Kelimeye dokun → dişil ve çoğul hâlleriyle dinle. Tek bir hâli dinlemek için ona dokun.');
     } else if (p[0] === 'kelime') {
       ust('Kelime Setleri', '');
       app.innerHTML = grupListesi(SETLER, 'kelimeler', 'kelime', 'k');
@@ -483,7 +489,7 @@
       const g = ZITLAR.find(x => x.id === no);
       if (!g) return anaSayfa();
       ust('Zıtlar ' + g.id, 'zitlar');
-      ogeListesi(g, g.ogeler, 'z' + g.id + '-', 'Dokun → iki kelimeyi arka arkaya dinle. <small><b>un</b> eril, <b>une</b> dişil. Sıfatlarda parantez içi dişil hâlidir; parantez yoksa aynıdır.</small>');
+      ogeListesi(g, g.ogeler, 'z' + g.id + '-', 'Dokun → iki kelimeyi dişil ve çoğul hâlleriyle dinle. <small><b>un</b> eril, <b>une</b> dişil, <b>des</b> çoğul.</small>');
     } else if (p[0] === 'zitlar') {
       ust('Zıt Kelimeler', '');
       app.innerHTML = grupListesi(ZITLAR, 'ogeler', 'zitlar', 'z');
@@ -545,7 +551,9 @@
       oku(frNum(n), btn);
     } else if (c.contains('dinle')) {
       if (btn.closest('.oge[data-i]')) dinlemeKaydet(aktifOnek + btn.dataset.i);
-      oku(aktifOgeler[btn.dataset.i].fr, btn);
+      oku(okunus(aktifOgeler[btn.dataset.i]), btn);
+    } else if (c.contains('hal-dinle')) {
+      oku(aktifOgeler[btn.dataset.i].haller[btn.dataset.j][1], btn);
     } else if (c.contains('tr-gizle')) {
       const gizli = app.classList.toggle('tr-gizli');
       btn.textContent = gizli ? 'Türkçeyi göster' : 'Türkçeyi gizle';
@@ -569,7 +577,7 @@
     } else if (c.contains('bilemedim')) {
       cevapla(false);
     } else if (c.contains('cevap-dinle')) {
-      oku(oyun.sorular[oyun.i].fr, btn);
+      oku(okunus(oyun.sorular[oyun.i]), btn);
     }
   });
 
