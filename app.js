@@ -16,9 +16,6 @@
     return [g + ' ' + f, s + ' ' + f];
   });
 
-  // Kelimenin kendisi + dişil/çoğul hâlleri, art arda okunacak metin
-  const okunus = o => [...new Set([temizFr(o.fr), ...(o.haller || []).map(h => temizFr(h[1]))])].join('. ');
-
   const ALISTIRMA_KILIDI = 60;   // alıştırmanın açılması için hafızadaki en az öğe
   const SORU_SAYISI = 20;
 
@@ -133,10 +130,21 @@
   // ---------- Sesli okuma ----------
   const TTS = 'speechSynthesis' in window;
   let sesFr = null, sesTr = null, sesYuklendi = false;
+  // iPhone'da "fr-FR" etiketli robotik sesler de var (Eddy, Flo, Rocko…); yabancı şiveli duyulur, en sona at
+  const ROBOTIK = /eloquence|^(eddy|flo|grandma|grandpa|jacques|reed|rocko|sandy|shelley)\b/i;
+  function frPuan(x) {
+    const ad = x.name + ' ' + x.voiceURI;
+    let p = 0;
+    if (/^fr[-_]FR$/i.test(x.lang)) p += 10;
+    if (ROBOTIK.test(x.name) || ROBOTIK.test(x.voiceURI)) p -= 100;
+    if (/premium|enhanced|natural|geliştirilmiş|google/i.test(ad)) p += 5;
+    if (/thomas|audrey|aur[ée]lie|marie/i.test(ad)) p += 3;
+    return p;
+  }
   function sesSec() {
     const v = speechSynthesis.getVoices();
     sesYuklendi = v.length > 0;
-    sesFr = v.find(x => /^fr[-_]FR$/i.test(x.lang)) || v.find(x => /^fr/i.test(x.lang)) || null;
+    sesFr = v.filter(x => /^fr([-_]|$)/i.test(x.lang)).sort((a, b) => frPuan(b) - frPuan(a))[0] || null;
     sesTr = v.find(x => /^tr/i.test(x.lang)) || null;
   }
   if (TTS) { sesSec(); speechSynthesis.onvoiceschanged = sesSec; }
@@ -151,6 +159,11 @@
       const u0 = konus(metin, dil, el);
       if (u0) { const eski = u0.onend; u0.onend = () => { if (eski) eski(); sonra(); }; }
       return u0;
+    }
+    sesSec();   // iPhone ses listesini geç yükler; her okumada güncel listeden seç
+    if (dil !== 'tr' && sesYuklendi && !sesFr) {
+      bildir('Telefonda Fransızca ses yok. Ayarlar → Erişilebilirlik bölümündeki sesli okuma ayarlarından Fransızca ses indir.');
+      return;
     }
     speechSynthesis.cancel();
     if (calanEl) calanEl.classList.remove('caliyor');
@@ -398,7 +411,7 @@
     app.querySelector('.cevap-goster').hidden = true;
     app.querySelector('.cevap').hidden = false;
     app.querySelector('.oyun-alt').hidden = false;
-    oku(okunus(oyun.sorular[oyun.i]), app.querySelector('.cevap-dinle'));
+    oku(oyun.sorular[oyun.i].fr, app.querySelector('.cevap-dinle'));
   }
 
   function cevapla(dogru) {
@@ -448,6 +461,7 @@
     if (!TTS) return;
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(' ');
+    u.lang = 'fr-FR';
     u.volume = 0;
     speechSynthesis.speak(u);
   }
@@ -465,7 +479,7 @@
       const s = SETLER.find(x => x.id === no);
       if (!s) return anaSayfa();
       ust('Set ' + (SETLER.indexOf(s) + 1), 'kelime');
-      ogeListesi(s, s.kelimeler, 'k' + s.id + '-', 'Kelimeye dokun → dişil ve çoğul hâlleriyle dinle. Tek bir hâli dinlemek için ona dokun.');
+      ogeListesi(s, s.kelimeler, 'k' + s.id + '-', 'Kelimeye dokun → dinle. Dişil veya çoğul hâlini dinlemek için ona dokun.');
     } else if (p[0] === 'kelime') {
       ust('Kelime Setleri', '');
       app.innerHTML = grupListesi(SETLER, 'kelimeler', 'kelime', 'k');
@@ -489,7 +503,7 @@
       const g = ZITLAR.find(x => x.id === no);
       if (!g) return anaSayfa();
       ust('Zıtlar ' + g.id, 'zitlar');
-      ogeListesi(g, g.ogeler, 'z' + g.id + '-', 'Dokun → iki kelimeyi dişil ve çoğul hâlleriyle dinle. <small><b>un</b> eril, <b>une</b> dişil, <b>des</b> çoğul.</small>');
+      ogeListesi(g, g.ogeler, 'z' + g.id + '-', 'Dokun → iki kelimeyi arka arkaya dinle. Dişil veya çoğul hâlini dinlemek için ona dokun. <small><b>un</b> eril, <b>une</b> dişil, <b>des</b> çoğul.</small>');
     } else if (p[0] === 'zitlar') {
       ust('Zıt Kelimeler', '');
       app.innerHTML = grupListesi(ZITLAR, 'ogeler', 'zitlar', 'z');
@@ -551,7 +565,7 @@
       oku(frNum(n), btn);
     } else if (c.contains('dinle')) {
       if (btn.closest('.oge[data-i]')) dinlemeKaydet(aktifOnek + btn.dataset.i);
-      oku(okunus(aktifOgeler[btn.dataset.i]), btn);
+      oku(aktifOgeler[btn.dataset.i].fr, btn);
     } else if (c.contains('hal-dinle')) {
       oku(aktifOgeler[btn.dataset.i].haller[btn.dataset.j][1], btn);
     } else if (c.contains('tr-gizle')) {
@@ -577,7 +591,7 @@
     } else if (c.contains('bilemedim')) {
       cevapla(false);
     } else if (c.contains('cevap-dinle')) {
-      oku(okunus(oyun.sorular[oyun.i]), btn);
+      oku(oyun.sorular[oyun.i].fr, btn);
     }
   });
 
